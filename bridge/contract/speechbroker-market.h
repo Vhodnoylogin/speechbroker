@@ -103,10 +103,25 @@ namespace SpeechBrokerMarketAPI
 
 		virtual std::uint32_t Version() const = 0;
 
-		// False when the id is empty, already taken, or the contract does not match.
+		// Registration and unregistration may be called from any thread. Each round
+		// snapshots registrations before dispatch: one added inside a callback
+		// first participates in the next round, even if it reuses a removed id.
+		// False when the id is empty, already taken, the callback is null, or the
+		// contract does not match.
 		// A refused market is not a broken game: it simply never receives a packet,
 		// and the bridge says by name in the log which one it refused and why.
 		virtual bool Register(const MarketInfo& a_info, OfferCallback a_onOffer, void* a_user) = 0;
+
+		// From inside a callback, cancels the removed registration's pending call
+		// in this round. The currently executing callback may finish normally;
+		// keep its user data and plugin code alive until it returns.
+		// From another thread, waits for the current round to finish, then removes
+		// the registration: pending callbacks may still run in that round, but no
+		// callback for the removed registration remains active when this returns.
+		// Removal selects the registration owning the id when processed. Coordinate
+		// id reuse with outstanding Unregister calls; the id is not a generation token.
+		// A callback must not wait for a worker that calls Unregister: the worker
+		// waits for that callback. No broker registry lock is held across callbacks.
 		virtual void Unregister(const char* a_id) = 0;
 
 		// The market reports that it gave this packet to somebody. This is the only

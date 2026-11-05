@@ -111,6 +111,16 @@ they are the only cover the Cyrillic case folding in `core/Text` has. One Englis
 `spells-en.json`, stands among them precisely so that it shows the bridge measures both by one
 yardstick without asking about the language.
 
+The native market lifecycle checks link this same C++ core. From this directory,
+configure an external build folder with `-DBUILD_TESTING=ON`, build the
+`speechbroker-market-lifecycle` target, then run:
+
+    ctest --test-dir <build-folder> -C Release --output-on-failure
+
+These checks cover callback removal, replacement, reentry, exception isolation,
+concurrent unregistration and the shared packet snapshot. Their maintained source
+is `src/test/market-lifecycle.cpp`. They do not launch Skyrim or install files.
+
 ## The layout
 
     contract/       the public contract: the ABI, the in-game API, the space of keys
@@ -144,6 +154,7 @@ The `Speech Broker - SDK` package, laid out next to the mod:
 | File | For whom |
 |---|---|
 | `cpp/speechbroker-adapter.h` | authors of adapters: the C ABI, the contract version, the structures of utterances |
+| `cpp/speechbroker-market.h` | authors of markets: packet callbacks, registration and handout notices |
 | `cpp/speechbroker-abi.h` | authors of state providers |
 | `papyrus/SpeechBroker.psc` | authors of subscribers: the Papyrus declarations |
 | `docs/speechbroker-papyrus.md` | the same people: every call and every event taken apart |
@@ -155,3 +166,22 @@ The contract version is taken **from the binary** (`SpeechBrokerAPI::kInterfaceV
 settings: a third number that can be edited in a file has already parted company with the truth
 once. The compatibility rule has two sides - an adapter accepts a bridge newer than itself and
 refuses to work with one older.
+
+### Market callback ownership
+
+The bridge borrows each market's callback and user data. A round visits the
+registrations it started with in sorted ID order; a registration added during a
+callback joins the next round. Removing a registration from a callback skips its
+pending call in that round. Reusing its ID creates a distinct registration.
+
+`Unregister` may be called from a callback or another thread. In the latter case
+it waits for the current offer round to finish, so pending callbacks can still run
+in that round. It removes the registration owning the ID when processed; callers
+must coordinate ID reuse with outstanding unregister calls. A callback that unregisters itself
+still has to return before its user data or plugin code can be destroyed. A
+callback must not wait for a worker that calls `Unregister`, because that worker
+waits for the callback. The bridge does not hold its registry mutex while calling
+a market. The internal test reset `Clear` follows the same retirement rules.
+
+Packet strings remain borrowed for the duration of the callback. The `handedOut`
+field remains a round-wide snapshot; `HandOutState` reads the current value.

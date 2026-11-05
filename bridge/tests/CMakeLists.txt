@@ -18,3 +18,17 @@ if(MSVC)
         /wd4068 /wd4189 /wd4200 /wd4201 /wd4324
     )
 endif()
+
+if(BUILD_TESTING)
+    add_executable(speechbroker-market-lifecycle ../src/test/market-lifecycle.cpp)
+    target_link_libraries(speechbroker-market-lifecycle PRIVATE speechbroker-core)
+    if(MSVC)
+        target_compile_options(speechbroker-market-lifecycle PRIVATE
+            /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8)
+    endif()
+    foreach(case IN ITEMS registration snapshot unregister-peer replace-peer
+            clear self-unregister exception unregister-waits unregister-pending)
+        add_test(NAME market-${case} COMMAND speechbroker-market-lifecycle ${case})
+        set_tests_properties(market-${case} PROPERTIES TIMEOUT 10)
+    endforeach()
+endif()

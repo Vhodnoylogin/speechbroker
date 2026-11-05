@@ -32,20 +32,20 @@ namespace SpeechBroker
 
 		std::scoped_lock lock(_mutex);
 		const auto taken = std::any_of(_markets.begin(), _markets.end(),
-			[&](const auto& a_other) { return a_other.id == id; });
+			[&](const auto& a_other) { return a_other->id == id; });
 		if (taken) {
 			Log::Warn("$SPEECHBROKER_LOG_MARKET_REFUSED", id, "name");
 			return false;
 		}
 
-		Entry entry;
-		entry.id = id;
-		entry.name = a_info.name ? a_info.name : id;
-		entry.onOffer = a_onOffer;
-		entry.user = a_user;
+		auto entry = std::make_shared<Entry>();
+		entry->id = id;
+		entry->name = a_info.name ? a_info.name : id;
+		entry->onOffer = a_onOffer;
+		entry->user = a_user;
 		_markets.push_back(std::move(entry));
 		std::sort(_markets.begin(), _markets.end(),
-			[](const auto& a_left, const auto& a_right) { return a_left.id < a_right.id; });
+			[](const auto& a_left, const auto& a_right) { return a_left->id < a_right->id; });
 
 		Log::Info("$SPEECHBROKER_LOG_MARKET_REGISTERED", id, _markets.size());
 		return true;
@@ -53,9 +53,16 @@ namespace SpeechBroker
 
 	void MarketRegistry::Unregister(const std::string& a_id)
 	{
+		std::scoped_lock dispatch(_dispatchMutex);
 		std::scoped_lock lock(_mutex);
 		_markets.erase(std::remove_if(_markets.begin(), _markets.end(),
-			[&](const auto& a_entry) { return a_entry.id == a_id; }), _markets.end());
+			[&](const auto& a_entry) {
+				if (a_entry->id != a_id) {
+					return false;
+				}
+				a_entry->active = false;
+				return true;
+			}), _markets.end());
 	}
 
 	std::size_t MarketRegistry::Count() const
@@ -75,10 +82,12 @@ namespace SpeechBroker
 
 	void MarketRegistry::Offer(const Utterance& a_utterance)
 	{
-		std::vector<Entry> markets;
+		std::scoped_lock dispatch(_dispatchMutex);
+		std::vector<std::shared_ptr<Entry>> markets;
 		{
-			// Copied out and called outside the lock: a market is somebody else code
-			// and may call back into the bridge from inside its own callback.
+			// Each registration has its own identity. Removing and reusing an id
+			// cannot turn an old pending callback into the replacement's first offer.
+			// Foreign code runs outside the registry lock and may call back into us.
 			std::scoped_lock lock(_mutex);
 			markets = _markets;
 		}
@@ -126,21 +135,31 @@ namespace SpeechBroker
 		packet.stateCount = static_cast<std::int32_t>(keyPtrs.size());
 
 		for (const auto& market : markets) {
+			// An earlier callback may have unregistered this exact entry or cleared
+			// the registry. The snapshot keeps the entry alive, not its permission
+			// to call a user object that may already have been destroyed.
+			if (!market->active) {
+				continue;
+			}
 			try {
-				market.onOffer(packet, market.user);
+				market->onOffer(packet, market->user);
 			} catch (...) {
 				// One market that throws loses this packet and nothing else. It is not
 				// unregistered for it: a market that misbehaves once is still the one
 				// the player installed, and taking it out from under them silently
 				// would be the bridge deciding which markets deserve to exist.
-				Log::Warn("$SPEECHBROKER_LOG_MARKET_THREW", market.id, a_utterance.id);
+				Log::Warn("$SPEECHBROKER_LOG_MARKET_THREW", market->id, a_utterance.id);
 			}
 		}
 	}
 
 	void MarketRegistry::Clear()
 	{
+		std::scoped_lock dispatch(_dispatchMutex);
 		std::scoped_lock lock(_mutex);
+		for (const auto& market : _markets) {
+			market->active = false;
+		}
 		_markets.clear();
 	}
 }

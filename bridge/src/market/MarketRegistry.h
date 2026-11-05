@@ -3,6 +3,7 @@
 #include "speechbroker-market.h"
 
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -34,8 +35,9 @@ namespace SpeechBroker
 
 		[[nodiscard]] std::size_t Count() const;
 
-		// Offer one utterance to every market. Called on the main thread; the strings
-		// in the packet live only for the duration of this call.
+		// Offer one utterance to the markets present at the start of the round,
+		// skipping registrations retired before their turn. Called on the main
+		// thread; the strings in the packet live only for the duration of this call.
 		void Offer(const Utterance& a_utterance);
 
 		// 1 - some market handed this packet out, 0 - none yet, -1 - the bridge no
@@ -43,7 +45,7 @@ namespace SpeechBroker
 		// too late to answer.
 		[[nodiscard]] std::int32_t HandOutState(std::int32_t a_id) const;
 
-		// For the checks.
+		// For the checks. Retires pending callbacks just like Unregister.
 		void Clear();
 
 	private:
@@ -55,9 +57,15 @@ namespace SpeechBroker
 			std::string                             name;
 			SpeechBrokerMarketAPI::OfferCallback    onOffer{ nullptr };
 			void*                                   user{ nullptr };
+			bool                                    active{ true };  // guarded by _dispatchMutex
 		};
 
+		// Dispatch and retirement share a gate, so Unregister from another thread
+		// returns only after callbacks finish. Recursive because a callback may
+		// unregister itself or another market. Always acquire this before _mutex;
+		// never hold _mutex while calling foreign code.
+		std::recursive_mutex _dispatchMutex;
 		mutable std::mutex _mutex;
-		std::vector<Entry> _markets;   // sorted by id, so the offering order is fixed
+		std::vector<std::shared_ptr<Entry>> _markets;  // sorted by id; each registration is distinct
 	};
 }
