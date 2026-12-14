@@ -1,0 +1,1678 @@
+{
+  "edges": [
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-calibration-handoff",
+      "target_id": "speechbroker-adapter-capture"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-calibration-handoff",
+      "target_id": "speechbroker-audiolab-offline"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-calibration-handoff",
+      "target_id": "speechbroker-whisper-model-v1-main"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-clean-sdk-layout",
+      "target_id": "speechbroker-demo-consumers"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-clean-sdk-layout",
+      "target_id": "speechbroker-papyrus-v3-main"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-main-market-retirement",
+      "target_id": "speechbroker-market-v1-main"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-model-deadline",
+      "target_id": "speechbroker-adapter-capture"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-world-state-doc",
+      "target_id": "speechbroker-bridge-ingress"
+    },
+    {
+      "relation": "affects",
+      "source_id": "speechbroker-issue-world-state-doc",
+      "target_id": "speechbroker-papyrus-v3-main"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-adapter-reference-settings-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-adapter-sdk-v3-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-audiolab-offline",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-audiolab-scenario-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-audiolab-speech-fixture-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-bridge-ingress",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-capture-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-capture-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-capture-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-capture-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-capture-symbol-4",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-consumers",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-registration-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-registration-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-registration-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-registration-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-translations-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-demo-translations-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-dictionary-market",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-free-text-producer",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-ingress-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-ingress-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-ingress-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-ingress-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-lab-contract-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-lab-contract-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-lab-contract-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-lab-contract-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-localization-builder-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-market-hooks",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-market-retirement",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-market-separation",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-market-v1-development",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-market-v1-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-native-consumer",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-offline-host",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-offline-host-baseline-410c3f1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-papyrus-v3-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-retirement-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-retirement-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-retirement-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-retirement-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-sound-producer",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-voice-model-v1-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-asr",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-child",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-model-v1-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-protocol-check",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-requests-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-requests-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-requests-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-requests-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-whisper-wire-v1-main",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-world-mode-interface",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-world-mode-symbol-1",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-world-mode-symbol-2",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-world-mode-symbol-3",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "speechbroker-world-packet",
+      "target_id": "speechbroker"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-capture-contract",
+      "target_id": "speechbroker-capture-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-demo-registration-contract",
+      "target_id": "speechbroker-demo-registration-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-demo-translations-contract",
+      "target_id": "speechbroker-demo-translations-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-ingress-contract",
+      "target_id": "speechbroker-ingress-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-lab-contract-contract",
+      "target_id": "speechbroker-lab-contract-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-retirement-contract",
+      "target_id": "speechbroker-retirement-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-whisper-requests-contract",
+      "target_id": "speechbroker-whisper-requests-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "speechbroker-world-mode-contract",
+      "target_id": "speechbroker-world-mode-check"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-capture",
+      "target_id": "speechbroker-capture-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-demo-registration",
+      "target_id": "speechbroker-demo-registration-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-demo-translations",
+      "target_id": "speechbroker-demo-translations-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-ingress",
+      "target_id": "speechbroker-ingress-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-lab-contract",
+      "target_id": "speechbroker-lab-contract-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-retirement",
+      "target_id": "speechbroker-retirement-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-whisper-requests",
+      "target_id": "speechbroker-whisper-requests-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "speechbroker-world-mode",
+      "target_id": "speechbroker-world-mode-contract"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-capture-interface",
+      "target_id": "speechbroker-capture-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-capture-interface",
+      "target_id": "speechbroker-capture-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-capture-interface",
+      "target_id": "speechbroker-capture-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-capture-interface",
+      "target_id": "speechbroker-capture-symbol-4"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-demo-registration-interface",
+      "target_id": "speechbroker-demo-registration-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-demo-registration-interface",
+      "target_id": "speechbroker-demo-registration-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-demo-registration-interface",
+      "target_id": "speechbroker-demo-registration-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-demo-translations-interface",
+      "target_id": "speechbroker-demo-translations-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-ingress-interface",
+      "target_id": "speechbroker-ingress-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-ingress-interface",
+      "target_id": "speechbroker-ingress-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-ingress-interface",
+      "target_id": "speechbroker-ingress-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-lab-contract-interface",
+      "target_id": "speechbroker-lab-contract-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-lab-contract-interface",
+      "target_id": "speechbroker-lab-contract-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-lab-contract-interface",
+      "target_id": "speechbroker-lab-contract-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-retirement-interface",
+      "target_id": "speechbroker-retirement-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-retirement-interface",
+      "target_id": "speechbroker-retirement-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-retirement-interface",
+      "target_id": "speechbroker-retirement-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-whisper-requests-interface",
+      "target_id": "speechbroker-whisper-requests-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-whisper-requests-interface",
+      "target_id": "speechbroker-whisper-requests-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-whisper-requests-interface",
+      "target_id": "speechbroker-whisper-requests-symbol-3"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-world-mode-interface",
+      "target_id": "speechbroker-world-mode-symbol-1"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-world-mode-interface",
+      "target_id": "speechbroker-world-mode-symbol-2"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "speechbroker-world-mode-interface",
+      "target_id": "speechbroker-world-mode-symbol-3"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-capture-contract",
+      "target_id": "speechbroker-capture-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-demo-registration-contract",
+      "target_id": "speechbroker-demo-registration-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-demo-translations-contract",
+      "target_id": "speechbroker-demo-translations-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-ingress-contract",
+      "target_id": "speechbroker-ingress-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-lab-contract-contract",
+      "target_id": "speechbroker-lab-contract-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-retirement-contract",
+      "target_id": "speechbroker-retirement-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-whisper-requests-contract",
+      "target_id": "speechbroker-whisper-requests-interface"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "speechbroker-world-mode-contract",
+      "target_id": "speechbroker-world-mode-interface"
+    },
+    {
+      "relation": "motivates",
+      "source_id": "speechbroker-market-separation",
+      "target_id": "speechbroker-dictionary-market"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "speechbroker-baseline-comparison-20261105",
+      "target_id": "speechbroker-offline-host-baseline-410c3f1"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "speechbroker-reported-checkpoint-20261214",
+      "target_id": "speechbroker-offline-host"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "speechbroker-retained-binary-replay-20261202",
+      "target_id": "speechbroker-offline-host"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "speechbroker-source-fixtures-20261202",
+      "target_id": "speechbroker-audiolab-offline"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "speechbroker-source-fixtures-20261202",
+      "target_id": "speechbroker-demo-consumers"
+    },
+    {
+      "relation": "observed-with",
+      "source_id": "speechbroker-baseline-comparison-20261105",
+      "target_id": "speechbroker-market-v1-main"
+    },
+    {
+      "relation": "observed-with",
+      "source_id": "speechbroker-retained-binary-replay-20261202",
+      "target_id": "speechbroker-market-v1-development"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-adapter-reference-settings-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-voice-model-v1-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-audiolab-offline",
+      "target_id": "speechbroker-audiolab-scenario-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-audiolab-offline",
+      "target_id": "speechbroker-audiolab-speech-fixture-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-bridge-ingress",
+      "target_id": "speechbroker-adapter-sdk-v3-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-bridge-ingress",
+      "target_id": "speechbroker-localization-builder-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-bridge-ingress",
+      "target_id": "speechbroker-papyrus-v3-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-market-hooks",
+      "target_id": "speechbroker-market-v1-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-market-retirement",
+      "target_id": "speechbroker-market-v1-development"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-whisper-asr",
+      "target_id": "speechbroker-whisper-model-v1-main"
+    },
+    {
+      "relation": "provides",
+      "source_id": "speechbroker-whisper-child",
+      "target_id": "speechbroker-whisper-wire-v1-main"
+    },
+    {
+      "relation": "reports",
+      "source_id": "speechbroker-source-fixtures-20261202",
+      "target_id": "speechbroker-issue-calibration-handoff"
+    },
+    {
+      "relation": "reports",
+      "source_id": "speechbroker-source-fixtures-20261202",
+      "target_id": "speechbroker-issue-clean-sdk-layout"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-capture",
+      "target_id": "speechbroker-adapter-capture"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-demo-registration",
+      "target_id": "speechbroker-demo-consumers"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-demo-translations",
+      "target_id": "speechbroker-demo-consumers"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-ingress",
+      "target_id": "speechbroker-bridge-ingress"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-lab-contract",
+      "target_id": "speechbroker-audiolab-offline"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-retirement",
+      "target_id": "speechbroker-market-retirement"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-whisper-requests",
+      "target_id": "speechbroker-whisper-asr"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "speechbroker-world-mode",
+      "target_id": "speechbroker-world-packet"
+    },
+    {
+      "relation": "supports",
+      "source_id": "speechbroker-demo-translation-test",
+      "target_id": "speechbroker-demo-translations-check"
+    },
+    {
+      "relation": "supports",
+      "source_id": "speechbroker-native-auction-replay",
+      "target_id": "speechbroker-ingress-check"
+    },
+    {
+      "relation": "supports",
+      "source_id": "speechbroker-retirement-native",
+      "target_id": "speechbroker-retirement-check"
+    },
+    {
+      "relation": "supports",
+      "source_id": "speechbroker-world-mode-model",
+      "target_id": "speechbroker-world-mode-check"
+    },
+    {
+      "relation": "supports",
+      "source_id": "speechbroker-world-mode-native",
+      "target_id": "speechbroker-world-mode-check"
+    },
+    {
+      "relation": "uses-build",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-adapter-sdk-v3-main"
+    },
+    {
+      "relation": "uses-build",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-localization-builder-main"
+    },
+    {
+      "relation": "uses-build",
+      "source_id": "speechbroker-demo-consumers",
+      "target_id": "speechbroker-localization-builder-main"
+    },
+    {
+      "relation": "uses-build",
+      "source_id": "speechbroker-demo-consumers",
+      "target_id": "speechbroker-papyrus-v3-main"
+    },
+    {
+      "relation": "uses-build",
+      "source_id": "speechbroker-whisper-asr",
+      "target_id": "speechbroker-voice-model-v1-main"
+    },
+    {
+      "relation": "uses-runtime",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-adapter-sdk-v3-main"
+    },
+    {
+      "relation": "uses-runtime",
+      "source_id": "speechbroker-adapter-capture",
+      "target_id": "speechbroker-whisper-model-v1-main"
+    },
+    {
+      "relation": "uses-runtime",
+      "source_id": "speechbroker-demo-consumers",
+      "target_id": "speechbroker-papyrus-v3-main"
+    },
+    {
+      "relation": "uses-runtime",
+      "source_id": "speechbroker-whisper-asr",
+      "target_id": "speechbroker-voice-model-v1-main"
+    },
+    {
+      "relation": "uses-runtime",
+      "source_id": "speechbroker-whisper-asr",
+      "target_id": "speechbroker-whisper-wire-v1-main"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-audiolab-offline",
+      "target_id": "speechbroker-adapter-reference-settings-main"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-offline-host",
+      "target_id": "speechbroker-audiolab-scenario-main"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-offline-host",
+      "target_id": "speechbroker-market-v1-development"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-offline-host-baseline-410c3f1",
+      "target_id": "speechbroker-market-v1-main"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-whisper-protocol-check",
+      "target_id": "speechbroker-audiolab-speech-fixture-main"
+    },
+    {
+      "relation": "uses-test",
+      "source_id": "speechbroker-whisper-protocol-check",
+      "target_id": "speechbroker-whisper-wire-v1-main"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "speechbroker-adapter-capture",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Capture and segment once, dispatch models and reconcile recognition answers"
+      }
+    },
+    {
+      "id": "speechbroker-adapter-reference-settings-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "bbc5cc86477eb2fc4929abfbfcf65ee41fe124259c36a8755865863dd98c203f",
+        "key": "adapter-reference-settings",
+        "title": "Adapter settings read by Audiolab replay",
+        "version": "source revision; no independent version"
+      }
+    },
+    {
+      "id": "speechbroker-adapter-sdk-v3-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "bc12b4b1f0f891918218f133290363c3a123635cc75f8c6ad2e86584f97a83fd",
+        "key": "bridge-adapter-sdk",
+        "title": "Bridge adapter intake and API negotiation v3",
+        "version": "3"
+      }
+    },
+    {
+      "id": "speechbroker-audiolab-offline",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Produce offline recordings, reference measurements and host scenarios"
+      }
+    },
+    {
+      "id": "speechbroker-audiolab-scenario-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "31dd5021475ba725f81c0d727bb17fd43a3d6aefbbb029602efa67bef9080353",
+        "key": "audiolab-scenario",
+        "title": "Export native host scenario steps",
+        "version": "source revision; no independent schema version"
+      }
+    },
+    {
+      "id": "speechbroker-audiolab-speech-fixture-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "02cf7d36fe0b5d67070ca605367327f9757ff18e334b9b97985346c50866b81b",
+        "key": "audiolab-speech-fixture",
+        "title": "Test speech fixture identified by Git LFS pointer",
+        "version": "LFS SHA-256 f02ac4de287ed5489ae2f9149286a27506b50a3ae300cade85ea92c2065abb3a"
+      }
+    },
+    {
+      "id": "speechbroker-baseline-comparison-20261105",
+      "kind": "observation",
+      "payload": {
+        "artifact": "a67c5d446f883cfffe190d24d4cc3a31eef442be2387cdb39c897e5928e5c499",
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "knowledge/functional/speechbroker-native-auction-replay.md",
+        "title": "Archived baseline host and development host had matching comparison reports across 22 offline scenario steps. No live adapter claim."
+      }
+    },
+    {
+      "id": "speechbroker-bridge-ingress",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Accept recognised player utterances and route them through the embedded auction"
+      }
+    },
+    {
+      "id": "speechbroker-capture",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-capture"
+      }
+    },
+    {
+      "id": "speechbroker-capture-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-capture-check.json",
+        "entry": "speechbroker-capture-check"
+      }
+    },
+    {
+      "id": "speechbroker-capture-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-capture-observable.json",
+        "title": "Feed registered ASR models and forward one reconciled stream"
+      }
+    },
+    {
+      "id": "speechbroker-capture-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "adapter-voice/contract/speechbroker-voice-model.h:SPEECHBROKERVOICE_MODEL_ABI_VERSION",
+        "title": "Feed registered ASR models and forward one reconciled stream"
+      }
+    },
+    {
+      "id": "speechbroker-capture-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "adapter-voice/src/turn/Ears.cpp:Ears",
+        "title": "Ears"
+      }
+    },
+    {
+      "id": "speechbroker-capture-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "adapter-voice/src/models/ModelHost.cpp:Host::Complete",
+        "title": "Complete"
+      }
+    },
+    {
+      "id": "speechbroker-capture-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "adapter-voice/src/models/Arbiter.cpp:TurnLedger::Reconcile",
+        "title": "Reconcile"
+      }
+    },
+    {
+      "id": "speechbroker-capture-symbol-4",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "adapter-voice/src/main.cpp:PublishToBridge",
+        "title": "PublishToBridge"
+      }
+    },
+    {
+      "id": "speechbroker-demo-consumers",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Demonstrate greedy, shared and observing Papyrus consumers"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-demo-registration"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-demo-registration-check.json",
+        "entry": "speechbroker-demo-registration-check"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-demo-registration-observable.json",
+        "title": "Load and exercise the three Papyrus demo consumers"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/papyrus/SpeechBroker.psc",
+        "title": "Load and exercise the three Papyrus demo consumers"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "subscribers/demo/papyrus/SpeechBrokerDemoGreedy.psc:OnHeard",
+        "title": "OnHeard"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "subscribers/demo/papyrus/SpeechBrokerDemoShared.psc:OnHeard",
+        "title": "OnHeard"
+      }
+    },
+    {
+      "id": "speechbroker-demo-registration-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "subscribers/demo/papyrus/SpeechBrokerDemoObserver.psc:OnSettled",
+        "title": "OnSettled"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translation-test",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/functional/speechbroker-demo-translation-test.md",
+        "title": "Demo localization builder replay"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translations",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-demo-translations"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translations-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-demo-translations-check.json",
+        "entry": "speechbroker-demo-translations-check"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translations-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-demo-translations-observable.json",
+        "title": "Build bilingual Demo translations with the bridge SDK builder"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translations-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/tools/build-localization.py",
+        "title": "Build bilingual Demo translations with the bridge SDK builder"
+      }
+    },
+    {
+      "id": "speechbroker-demo-translations-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/tools/build-localization.py:write_game_file",
+        "title": "write_game_file"
+      }
+    },
+    {
+      "id": "speechbroker-dictionary-market",
+      "kind": "feature",
+      "payload": {
+        "state": "idea",
+        "title": "Provide a replacement market based on subscriber dictionaries"
+      }
+    },
+    {
+      "id": "speechbroker-free-text-producer",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Provide a stock free text producer end to end"
+      }
+    },
+    {
+      "id": "speechbroker-ingress",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-ingress"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-ingress-check.json",
+        "entry": "speechbroker-ingress-check"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-ingress-observable.json",
+        "title": "Route recognised speech and settle bounded auction outcomes"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/contract/speechbroker-adapter.h:SpeechBrokerAPI::ISpeechBroker",
+        "title": "Route recognised speech and settle bounded auction outcomes"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/src/wire/AdapterHost.cpp:AdapterHost::PushUtterance",
+        "title": "PushUtterance"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/src/bus/Auction.cpp:Auctioneer::Receive",
+        "title": "Receive"
+      }
+    },
+    {
+      "id": "speechbroker-ingress-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/src/bus/Auction.cpp:Auctioneer::Settle",
+        "title": "Settle"
+      }
+    },
+    {
+      "id": "speechbroker-issue-calibration-handoff",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Audiolab calibration lacks a matching deployable native model binding"
+      }
+    },
+    {
+      "id": "speechbroker-issue-clean-sdk-layout",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Clean Demo build paths disagree with the bridge SDK layout"
+      }
+    },
+    {
+      "id": "speechbroker-issue-main-market-retirement",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Main market v1 can invoke a retired callback snapshot"
+      }
+    },
+    {
+      "id": "speechbroker-issue-model-deadline",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Slow model extends release deadline for a usable fast result"
+      }
+    },
+    {
+      "id": "speechbroker-issue-world-state-doc",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Typed Papyrus state read conflates live store and packet snapshot"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-lab-contract"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-lab-contract-check.json",
+        "entry": "speechbroker-lab-contract-check"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-lab-contract-observable.json",
+        "title": "Export replay inputs with exact model and corpus identity"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "tools/audiolab/audiolab/cli/scenario.py",
+        "title": "Export replay inputs with exact model and corpus identity"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "tools/audiolab/audiolab/manifest.py:Manifest.load",
+        "title": "Manifest.load"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "tools/audiolab/audiolab/replay.py:run",
+        "title": "run"
+      }
+    },
+    {
+      "id": "speechbroker-lab-contract-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "bridge/tests/host.cpp:main",
+        "title": "main"
+      }
+    },
+    {
+      "id": "speechbroker-localization-builder-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "b9254f985f4c6af66a66abb3ab49bff0173386f4f6b9473521111f763d449cb1",
+        "key": "localization-builder",
+        "title": "Build Skyrim translation tables from component UTF-8 tables",
+        "version": "source revision; no independent version"
+      }
+    },
+    {
+      "id": "speechbroker-market-hooks",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Offer a packet to registered native markets"
+      }
+    },
+    {
+      "id": "speechbroker-market-retirement",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Drain and retire exact market registrations on development"
+      }
+    },
+    {
+      "id": "speechbroker-market-separation",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Ship independent markets and move the existing auction with the engine rename"
+      }
+    },
+    {
+      "id": "speechbroker-market-v1-development",
+      "kind": "capability",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "contract": "a36ab702a1de4e760ae6ee9a7af7c73b0c48c4a3519282d78d51c786d31cf45c",
+        "key": "native-market",
+        "title": "Native market API v1 with safe retirement on development",
+        "version": "1"
+      }
+    },
+    {
+      "id": "speechbroker-market-v1-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "d5ad5a10a21e23e8c3c02580723661dea2e601462ba095e56d5e46f513b016f7",
+        "key": "native-market",
+        "title": "Native market API v1 on main",
+        "version": "1"
+      }
+    },
+    {
+      "id": "speechbroker-native-auction-replay",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/functional/speechbroker-native-auction-replay.md",
+        "title": "Offline core auction replay"
+      }
+    },
+    {
+      "id": "speechbroker-native-consumer",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Provide a native auction consumer API"
+      }
+    },
+    {
+      "id": "speechbroker-offline-host",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Replay synthetic text, auction and market witnesses in the native test host"
+      }
+    },
+    {
+      "id": "speechbroker-offline-host-baseline-410c3f1",
+      "kind": "feature",
+      "payload": {
+        "state": "retired",
+        "title": "Historical native host baseline at 410c3f1 for the 5 November offline comparison"
+      }
+    },
+    {
+      "id": "speechbroker-papyrus-v3-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "1d678aebfbd3ee929ca4bab0a7dbaa098cf9379277cc8378fca94d149d6b3fd9",
+        "key": "bridge-papyrus-sdk",
+        "title": "Bridge Papyrus consumer SDK v3",
+        "version": "3"
+      }
+    },
+    {
+      "id": "speechbroker-reported-checkpoint-20261214",
+      "kind": "observation",
+      "payload": {
+        "title": "Archived development evidence reports nine native market checks and 22 offline steps. Live microphone, Whisper RU and Papyrus VM acceptance remain open.",
+        "artifact": "89be2a9cfec4b2c8ce09bc7764a11353d72ecb9c9ffd8b62436ea439bfa3c6af",
+        "locator": "owner-relayed-chat-summary/2026-12-14/sha256-of-summary",
+        "commit": "d6507c9509fd934557dd47594c208625826709b3"
+      }
+    },
+    {
+      "id": "speechbroker-retained-binary-replay-20261202",
+      "kind": "observation",
+      "payload": {
+        "artifact": "465c37822be2e61de97ae9abdf5f400b58a71e43a84aa377ff8919c71eb30906",
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "local/skyrim-rollout-6746dd3-20261202/chat-reviews/speechbroker-absorb-voice/receipts/offline-replay.json",
+        "title": "Independent replay with retained offline executables"
+      }
+    },
+    {
+      "id": "speechbroker-retirement",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-retirement"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-retirement-check.json",
+        "entry": "speechbroker-retirement-check"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-retirement-observable.json",
+        "title": "Retire market callbacks at the dispatch boundary"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/contract/speechbroker-market.h:SpeechBrokerMarketAPI::ISpeechBrokerMarkets",
+        "title": "Retire market callbacks at the dispatch boundary"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-native",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/functional/speechbroker-retirement-native.md",
+        "title": "Market registration lifetime checks"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/market/MarketRegistry.cpp:MarketRegistry::Offer",
+        "title": "Offer"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/market/MarketRegistry.cpp:MarketRegistry::Unregister",
+        "title": "Unregister"
+      }
+    },
+    {
+      "id": "speechbroker-retirement-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/market/MarketRegistry.cpp:MarketRegistry::Clear",
+        "title": "Clear"
+      }
+    },
+    {
+      "id": "speechbroker-sound-producer",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Provide a stock sound producer end to end"
+      }
+    },
+    {
+      "id": "speechbroker-source-fixtures-20261202",
+      "kind": "observation",
+      "payload": {
+        "artifact": "939e6af6cb4f98f1e40250f2ed878807265024cd242e2010bda4f14bfb847a27",
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "local/skyrim-rollout-6746dd3-20261202/chat-reviews/speechbroker-absorb-voice/receipts/source-fixtures.json",
+        "title": "Reproduced SDK layout and calibration input mismatches"
+      }
+    },
+    {
+      "id": "speechbroker-voice-model-v1-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "3ed14faea18049e2ce646b4d2e8fd987f05f44b7ad8b1aaac70caccfecc7c3e7",
+        "key": "voice-model-sdk",
+        "title": "Voice Adapter host model registration and audio requests v1",
+        "version": "1"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-asr",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Recognise speech through Whisper RU small and turbo child shims"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-child",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Serve recognition requests on the bundled Whisper child wire"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-model-v1-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "3ed14faea18049e2ce646b4d2e8fd987f05f44b7ad8b1aaac70caccfecc7c3e7",
+        "key": "whisper-ru-asr",
+        "title": "Whisper RU ASR provider through voice model ABI v1",
+        "version": "ABI 1; configured package 0.1.0"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-protocol-check",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Exercise the native child protocol with an offline WAV"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-whisper-requests"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-whisper-requests-check.json",
+        "entry": "speechbroker-whisper-requests-check"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-whisper-requests-observable.json",
+        "title": "Serve request and reply through the Whisper child"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "model-whisper-ru/docs/child-protocol.md",
+        "title": "Serve request and reply through the Whisper child"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "model-whisper-ru/src/core/ModelShim.cpp:ModelShim::Register",
+        "title": "Register"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "model-whisper-ru/src/core/Wire.cpp:DecodeHeader",
+        "title": "DecodeHeader"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-requests-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "locator": "model-whisper-ru/child/src/main.cpp:main",
+        "title": "main"
+      }
+    },
+    {
+      "id": "speechbroker-whisper-wire-v1-main",
+      "kind": "capability",
+      "payload": {
+        "commit": "410c3f1db26641729d6abc0ebdce05d8dd621c10",
+        "contract": "b6ec3f3561d59ca91441a884644199d556ee6ebc0e196159bfe4c099d900ff9c",
+        "key": "whisper-child-wire",
+        "title": "Whisper child process wire v1",
+        "version": "1"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode",
+      "kind": "requirement",
+      "payload": {
+        "entry": "speechbroker-world-mode"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/speechbroker-world-mode-candidate.smt2",
+        "entry": "speechbroker-world-mode-check"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/speechbroker-world-mode-observable.json",
+        "title": "Read a world-mode snapshot in the native packet"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-interface",
+      "kind": "interface",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/contract/speechbroker-market.h:SpeechBrokerMarketAPI::Packet",
+        "title": "Read a world-mode snapshot in the native packet"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-model",
+      "kind": "evidence",
+      "payload": {
+        "method": "model-check",
+        "path": "knowledge/functional/speechbroker-world-mode-model.md",
+        "title": "Exhaustive world-mode abstraction"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-native",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/functional/speechbroker-world-mode-native.md",
+        "title": "Native state-to-market replay"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-symbol-1",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/bus/UtteranceStore.cpp:UtteranceStore::Add",
+        "title": "Add"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-symbol-2",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/state/GameModeCollector.cpp:GameModeCollector::Collect",
+        "title": "Collect"
+      }
+    },
+    {
+      "id": "speechbroker-world-mode-symbol-3",
+      "kind": "symbol",
+      "payload": {
+        "commit": "d6507c9509fd934557dd47594c208625826709b3",
+        "locator": "bridge/src/market/MarketRegistry.cpp:MarketRegistry::Offer",
+        "title": "Offer"
+      }
+    },
+    {
+      "id": "speechbroker-world-packet",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Attach the ingress world mode to a market packet"
+      }
+    }
+  ],
+  "product": "speechbroker",
+  "version": 1
+}
