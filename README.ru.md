@@ -27,24 +27,24 @@
 ## Два деления, и они не совпадают
 
 Speech Broker — это **одна система в одном репозитории** git, но то, что человек ставит, и то, из чего брокер
-состоит, — два разных разреза. Запись обоих — [docs/architecture.md](docs/architecture.md),
+состоит, — два разных разреза. Запись обоих — [development/docs/architecture.md](development/docs/architecture.md),
 со слов автора; здесь короткая форма.
 
 **Что ставится отдельно** — четыре вида модов:
 
 | Вид | Кто пишет | Что есть у нас |
 |---|---|---|
-| **моды-потребители** | другие моддеры, ради них всё и затевается | `subscribers\demo\` — трое тестовых |
-| **моды-модели** | сторонние; одна наша, ради тестов | `model-whisper-ru\` |
-| **сам Speech Broker** | мы | `bridge\`, `adapter-voice\` |
+| **моды-потребители** | другие моддеры, ради них всё и затевается | `development/subscribers/demo/` — трое тестовых |
+| **моды-модели** | сторонние; одна наша, ради тестов | `development/model-whisper-ru/` |
+| **сам Speech Broker** | мы | `development/bridge/`, `development/adapter-voice/` |
 | **markets** | мы и сторонние | пока не отдельная часть |
 
 **Из чего состоит брокер** — пять частей:
 
 | Часть | Чем владеет | Где она |
 |---|---|---|
-| **microphone engine** | микрофон, сырой звук, моды-модели и единый пакет текста из их ответов | `adapter-voice\`, переименование вместе с выносом аукциона |
-| **sound text market** | интерфейс, раздающий этот пакет подписчикам; реализаций много, каждая — свой мод со своими событиями | `bridge\` |
+| **microphone engine** | микрофон, сырой звук, моды-модели и единый пакет текста из их ответов | `development/adapter-voice/`, переименование вместе с выносом аукциона |
+| **sound text market** | интерфейс, раздающий этот пакет подписчикам; реализаций много, каждая — свой мод со своими событиями | `development/bridge/` |
 | **sound producer** | на вход текст, на выход файл со звуком | заглушка |
 | **free text producer** | текст, который брокер не разбирает, — только кто спросил, у кого и кому отдать | заглушка |
 | **состояние мира** | показания, снятые в момент реплики и уехавшие в пакете | заглушка |
@@ -57,11 +57,11 @@ Speech Broker — это **одна система в одном репозит�
 
 | Мод в сборке | Папка | Описание |
 |---|---|---|
-| `Speech Broker` | `bridge\` | [bridge/README.ru.md](bridge/README.ru.md) |
-| `Speech Broker - Voice Adapter` | `adapter-voice\` | [adapter-voice/README.ru.md](adapter-voice/README.ru.md) |
-| `Speech Broker - Voice Model - Whisper RU` | `model-whisper-ru\` | [model-whisper-ru/README.ru.md](model-whisper-ru/README.ru.md) |
+| `Speech Broker` | `development/bridge/` | [development/bridge/README.ru.md](development/bridge/README.ru.md) |
+| `Speech Broker - Voice Adapter` | `development/adapter-voice/` | [development/adapter-voice/README.ru.md](development/adapter-voice/README.ru.md) |
+| `Speech Broker - Voice Model - Whisper RU` | `development/model-whisper-ru/` | [development/model-whisper-ru/README.ru.md](development/model-whisper-ru/README.ru.md) |
 
-Рядом лежит `subscribers\demo\` — трое тестовых подписчиков. Это не часть поставки, а проверка:
+Рядом лежит `development/subscribers/demo/` — трое тестовых подписчиков. Это не часть поставки, а проверка:
 на них видно, как рынок решает спор между модами. В рабочие профили они не нужны.
 
 ### Зачем разделено именно так
@@ -97,7 +97,7 @@ Speech Broker — это **одна система в одном репозит�
 **расшифровка речи**: переводить сказанное бессмысленно, это данные, а не сообщение.
 
 Таблицы пишутся в UTF-8 в папке `localization\` каждой части, а в то, что читает игра,
-их превращает `bridge/tools/build-localization.py` — мост публикует его в своём SDK
+их превращает `development/bridge/tools/build-localization.py` — мост публикует его в своём SDK
 именно затем, чтобы это мог сделать любой чужой мод.
 
 ## Что кого требует
@@ -115,7 +115,7 @@ Speech Broker — это **одна система в одном репозит�
 неудобство.
 
 Контракт мод-модели — свой, и публикует его адаптер:
-[adapter-voice/contract/speechbroker-voice-model.md](adapter-voice/contract/speechbroker-voice-model.md).
+[development/adapter-voice/contract/speechbroker-voice-model.md](development/adapter-voice/contract/speechbroker-voice-model.md).
 
 ## Принципы
 
@@ -133,9 +133,9 @@ Speech Broker — это **одна система в одном репозит�
 Мост — **первым**, всегда: пока его `SDK\` не появился в `mods\`, остальные не соберутся.
 
 ```
-cd bridge         && cmake --build build --config Release && tools\build-papyrus.ps1 && tools\deploy.ps1 -Apply
-cd adapter-voice  && cmake --build build --config Release && tools\deploy.ps1 -Apply
-cd model-whisper-ru                                       && tools\deploy.ps1 -Apply
+cd development/bridge && cmake --build build --config Release && tools\build-papyrus.ps1 && tools\deploy.ps1 -Apply
+cd ../adapter-voice && cmake --build build --config Release && tools\deploy.ps1 -Apply
+cd ../model-whisper-ru && tools\deploy.ps1 -Apply
 ```
 
 Раскладку и упаковку запускать только при закрытой игре.
@@ -144,27 +144,27 @@ cd model-whisper-ru                                       && tools\deploy.ps1 -A
 
 | Вопрос | Куда смотреть |
 |---|---|
-| как устроен аукцион, темы, придержание | [bridge/README.md](bridge/README.md) |
-| как проверить мост без игры | [bridge/README.md](bridge/README.md), цель `speechbroker-host` |
+| как устроен аукцион, темы, придержание | [development/bridge/README.md](development/bridge/README.md) |
+| как проверить мост без игры | [development/bridge/README.md](development/bridge/README.md), цель `speechbroker-host` |
 | как написать свой адаптер | `cpp\speechbroker-adapter.h` в поставке SDK |
 | как подписаться из мода на Papyrus | `papyrus\SpeechBroker.psc`, `docs\speechbroker-papyrus.md` в поставке SDK |
-| как добавить свою модель | [adapter-voice/contract/speechbroker-voice-model.md](adapter-voice/contract/speechbroker-voice-model.md) |
-| как устроена мод-модель изнутри | [model-whisper-ru/README.ru.md](model-whisper-ru/README.ru.md) |
+| как добавить свою модель | [development/adapter-voice/contract/speechbroker-voice-model.md](development/adapter-voice/contract/speechbroker-voice-model.md) |
+| как устроена мод-модель изнутри | [development/model-whisper-ru/README.ru.md](development/model-whisper-ru/README.ru.md) |
 | как перевести текст на другой язык | папка `localization\` нужной части и раздел выше |
 
 ## Репозиторий
 
-Вся система находится в корне `Vhodnoylogin/speechbroker`, ветка `main`.
+[Снимок графа](architecture/graph/graph-snapshot.json) сохранён без изменений. Компоненты находятся в `development/`. При изменении версий SDK согласованно обновляйте поставщика и потребителей. Используйте установленные SDK.
 
 | Компонент | Описание |
 |---|---|
-| Мост и ядро аукциона | [bridge/](bridge/README.ru.md) |
-| Voice Adapter | [adapter-voice/](adapter-voice/README.ru.md) |
-| Whisper RU | [model-whisper-ru/](model-whisper-ru/README.ru.md) |
-| Demo Subscriber | [subscribers/demo/](subscribers/demo/README.ru.md) |
-| Audiolab | [tools/audiolab/](tools/audiolab/README.ru.md) |
+| Мост и ядро аукциона | [development/bridge/](development/bridge/README.ru.md) |
+| Voice Adapter | [development/adapter-voice/](development/adapter-voice/README.ru.md) |
+| Whisper RU | [development/model-whisper-ru/](development/model-whisper-ru/README.ru.md) |
+| Demo Subscriber | [development/subscribers/demo/](development/subscribers/demo/README.ru.md) |
+| Audiolab | [development/tools/audiolab/](development/tools/audiolab/README.ru.md) |
 
-Истории прежнихотдельных репозиториев компонентов и исходной ветки `Skyrim-Mods/speechbroker` сохранены в `main`. Двоичные плагины и записи звука хранятся через Git LFS (`git lfs install` перед клонированием). Веса моделей, внешние библиотеки, результаты сборки и ключи остаются вне Git; порядок подготовки описан в модулях.
+Истории прежних отдельных репозиториев компонентов и исходной ветки `Skyrim-Mods/speechbroker` сохранены в Git. Двоичные плагины и записи звука хранятся через Git LFS (`git lfs install` перед клонированием). Веса моделей, внешние библиотеки, результаты сборки и ключи остаются вне Git; порядок подготовки описан в модулях.
 
 ## Участие в разработке
 

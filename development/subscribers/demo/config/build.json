@@ -1,0 +1,44 @@
+{
+  "creationKit": "D:/SteamLibrary/steamapps/common/Skyrim Special Edition",
+  "papyrusFlags": "TESV_Papyrus_Flags.flg",
+  "imports": [
+    "D:/Skyrim Modding/Mo2/mo2 vr test/mods/Skyrim Script Extender for VR (SKSEVR)/Scripts/Source",
+    "{creationKit}/Data/Source/Scripts",
+    "{sdk}",
+    "{root}/papyrus"
+  ],
+  "papyrusSource": "{root}/papyrus",
+  "papyrusOutput": "{root}/build/pex",
+  "esp": {
+    "file": "SpeechBrokerDemo.esp",
+    "source": "{root}/esp/source",
+    "gameRelease": "SkyrimSE",
+    "package": "Spriggit.Yaml.Skyrim",
+    "packageVersion": "0.41.0"
+  },
+  "optimize": true,
+  "deploy": {
+    "modsRoot": "D:/Skyrim Modding/Mo2/mo2 vr test/mods",
+    "modName": "Speech Broker - Demo Subscriber",
+    "bridgeMod": "Speech Broker",
+    "sdk": "D:/Skyrim Modding/Mo2/mo2 vr test/mods/Speech Broker - SDK/papyrus",
+    "sdkTools": "D:/Skyrim Modding/Mo2/mo2 vr test/mods/Speech Broker - SDK/tools",
+    "localization": {
+      "name": "SpeechBrokerDemo",
+      "base": "english",
+      "source": "{root}/localization"
+    },
+    "version": "0.1.0",
+    "downloadsRoot": "D:/Skyrim Modding/Mo2/artifacts",
+    "sevenZip": "C:/Program Files/7-Zip/7z.exe",
+    "bridgeUrl": "http://127.0.0.1:8930",
+    "bridgeToken": "D:/Skyrim Modding/Mo2/mo2 vr test/plugins/mo2aibridge/mo2aibridge-token.txt",
+    "scripts": [
+      "SpeechBrokerDemoObserver",
+      "SpeechBrokerDemoGreedy",
+      "SpeechBrokerDemoShared"
+    ],
+    "esp": "SpeechBrokerDemo.esp"
+  },
+  "spriggit": "D:/Skyrim Modding/Mo2/mo2 vr test/mods/Skyrim-Claude Code Modder's Toolkit/tools/spriggit-cli.sh"
+}

@@ -1,0 +1,35 @@
+{
+  "deploy": {
+    "modsRoot": "D:/Skyrim Modding/Mo2/mo2 vr test/mods",
+    "modName": "test_Speech Broker - Voice Adapter",
+    "bridgeMod": "test_Speech Broker",
+    "sdk": "D:/Skyrim Modding/Mo2/mo2 vr test/mods/test_Speech Broker - SDK/cpp",
+    "sdkTools": "D:/Skyrim Modding/Mo2/mo2 vr test/mods/test_Speech Broker - SDK/tools",
+    "localization": {
+      "name": "SpeechBrokerVoiceAdapter",
+      "base": "english",
+      "source": "{root}/localization",
+      "header": "{root}/src/LocStrings.h"
+    },
+    "version": "0.1.0",
+    "downloadsRoot": "D:/Skyrim Modding/Mo2/artifacts",
+    "sevenZip": "C:/Program Files/7-Zip/7z.exe",
+    "bridgeUrl": "http://127.0.0.1:8930",
+    "bridgeToken": "D:/Skyrim Modding/Mo2/mo2 vr test/plugins/mo2aibridge/mo2aibridge-token.txt",
+    "dll": "{root}/build/Release/SpeechBrokerVoiceAdapter.dll",
+    "settings": "{root}/speechbroker-voice.json",
+    "settingsTargetRel": "SKSE/Plugins/speechbroker/adapters/voice",
+    "publish": [
+      "{root}/contract/speechbroker-voice-model.h",
+      "{root}/contract/speechbroker-voice-model.md",
+      "{root}/contract/speechbroker-voice-model.ru.md",
+      "{root}/localization/speechbrokervoiceadapter.english.txt",
+      "{root}/localization/speechbrokervoiceadapter.russian.txt"
+    ],
+    "docs": [
+      "{root}/../LICENSE",
+      "{root}/../THIRD-PARTY-NOTICES.md"
+    ],
+    "sdkName": "test_Speech Broker - Voice Adapter SDK"
+  }
+}

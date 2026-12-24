@@ -36,7 +36,7 @@ build.local.json
 *-token.txt
 
 # The scenario made out of live sound is derived: engine-scenario.py builds it
-bridge/tests/scenarios/live.json
+/development/bridge/tests/scenarios/live.json
 
 # Reference recordings and model source directories are versioned.
 # Binary weights remain excluded by model-whisper-ru/weights/.gitignore.

@@ -28,24 +28,24 @@ without touching what is written.
 ## Two divisions, and they do not coincide
 
 Speech Broker is **one system in one repository**, but what a person installs and what the broker is
-made of are two different cuts through it. [docs/architecture.md](docs/architecture.md) is the
+made of are two different cuts through it. [development/docs/architecture.md](development/docs/architecture.md) is the
 record of both, written from the author's own statement; this is the short form.
 
 **What is installed on its own** - four kinds of mod:
 
 | Kind | Who writes it | Ours today |
 |---|---|---|
-| **consumer mods** | other modders, and they are the reason for all of it | `subscribers\demo\` - three test ones |
-| **model mods** | third parties; one of ours, for the tests | `model-whisper-ru\` |
-| **Speech Broker itself** | us | `bridge\`, `adapter-voice\` |
+| **consumer mods** | other modders, and they are the reason for all of it | `development/subscribers/demo/` - three test ones |
+| **model mods** | third parties; one of ours, for the tests | `development/model-whisper-ru/` |
+| **Speech Broker itself** | us | `development/bridge/`, `development/adapter-voice/` |
 | **markets** | us and third parties | not a part of its own yet |
 
 **What the broker is made of** - five parts:
 
 | Part | What it owns | Where it is |
 |---|---|---|
-| **microphone engine** | the microphone, the raw sound, the model mods, and the single packet of text made of their answers | `adapter-voice\`, renamed with the move of the auction |
-| **sound text market** | the interface that hands that packet to the subscribers; many implementations, each a mod of its own with events of its own | `bridge\` |
+| **microphone engine** | the microphone, the raw sound, the model mods, and the single packet of text made of their answers | `development/adapter-voice/`, renamed with the move of the auction |
+| **sound text market** | the interface that hands that packet to the subscribers; many implementations, each a mod of its own with events of its own | `development/bridge/` |
 | **sound producer** | text in, a sound file back | a stub |
 | **free text producer** | text the broker does not read - only who asked, whom, and who gets the answer | a stub |
 | **world state** | readings taken at the moment of the utterance and carried in the packet | a stub |
@@ -59,11 +59,11 @@ own description. A person installs as many of them as they need.
 
 | Mod in the build | Folder | Description |
 |---|---|---|
-| `Speech Broker` | `bridge\` | [bridge/README.md](bridge/README.md) |
-| `Speech Broker - Voice Adapter` | `adapter-voice\` | [adapter-voice/README.md](adapter-voice/README.md) |
-| `Speech Broker - Voice Model - Whisper RU` | `model-whisper-ru\` | [model-whisper-ru/README.md](model-whisper-ru/README.md) |
+| `Speech Broker` | `development/bridge/` | [development/bridge/README.md](development/bridge/README.md) |
+| `Speech Broker - Voice Adapter` | `development/adapter-voice/` | [development/adapter-voice/README.md](development/adapter-voice/README.md) |
+| `Speech Broker - Voice Model - Whisper RU` | `development/model-whisper-ru/` | [development/model-whisper-ru/README.md](development/model-whisper-ru/README.md) |
 
-Next to them lies `subscribers\demo\` - three test subscribers. That is not part of the delivery but
+Next to them lies `development/subscribers/demo/` - three test subscribers. That is not part of the delivery but
 a check: on them it shows how a market settles an argument between mods. They are not wanted in the
 working profiles.
 
@@ -104,7 +104,7 @@ recognised speech**. Translating what a person said would be meaningless; it is 
 message.
 
 The tables are written as UTF-8 in `localization/` of each module and turned into what the game
-reads by `bridge/tools/build-localization.py`, which the bridge publishes in its SDK for exactly
+reads by `development/bridge/tools/build-localization.py`, which the bridge publishes in its SDK for exactly
 this reason.
 
 ## What needs what
@@ -121,7 +121,7 @@ other mod will. That is why their build refuses to run until the bridge is laid 
 check, not an inconvenience.
 
 The contract of a model mod is its own, and it is published by the adapter:
-[adapter-voice/contract/speechbroker-voice-model.md](adapter-voice/contract/speechbroker-voice-model.md).
+[development/adapter-voice/contract/speechbroker-voice-model.md](development/adapter-voice/contract/speechbroker-voice-model.md).
 
 ## Principles
 
@@ -140,9 +140,9 @@ The contract of a model mod is its own, and it is published by the adapter:
 The bridge comes **first**, always: until its SDK appears in `mods\`, the rest will not build.
 
 ```
-cd bridge         && cmake --build build --config Release && tools\build-papyrus.ps1 && tools\deploy.ps1 -Apply
-cd adapter-voice  && cmake --build build --config Release && tools\deploy.ps1 -Apply
-cd model-whisper-ru                                       && tools\deploy.ps1 -Apply
+cd development/bridge && cmake --build build --config Release && tools\build-papyrus.ps1 && tools\deploy.ps1 -Apply
+cd ../adapter-voice && cmake --build build --config Release && tools\deploy.ps1 -Apply
+cd ../model-whisper-ru && tools\deploy.ps1 -Apply
 ```
 
 Lay out and pack only with the game closed.
@@ -151,27 +151,27 @@ Lay out and pack only with the game closed.
 
 | Question | Where to look |
 |---|---|
-| how the auction, the topics and holding work | [bridge/README.md](bridge/README.md) |
-| how to check the bridge without the game | [bridge/README.md](bridge/README.md), the `speechbroker-host` target |
+| how the auction, the topics and holding work | [development/bridge/README.md](development/bridge/README.md) |
+| how to check the bridge without the game | [development/bridge/README.md](development/bridge/README.md), the `speechbroker-host` target |
 | how to write an adapter of your own | `cpp\speechbroker-adapter.h` in the SDK package |
 | how to subscribe from a mod in Papyrus | `papyrus\SpeechBroker.psc`, `docs\speechbroker-papyrus.md` in the SDK package |
-| how to add a model of your own | [adapter-voice/contract/speechbroker-voice-model.md](adapter-voice/contract/speechbroker-voice-model.md) |
-| how a model mod is built inside | [model-whisper-ru/README.md](model-whisper-ru/README.md) |
+| how to add a model of your own | [development/adapter-voice/contract/speechbroker-voice-model.md](development/adapter-voice/contract/speechbroker-voice-model.md) |
+| how a model mod is built inside | [development/model-whisper-ru/README.md](development/model-whisper-ru/README.md) |
 | how to translate the text into another language | `localization\` of the module, and the section above |
 
 ## Repository
 
-The complete system lives at the root of `Vhodnoylogin/speechbroker`, on `main`.
+The [graph snapshot](architecture/graph/graph-snapshot.json) is preserved unchanged. Components live under `development/`. Use installed SDKs across components and update provider and consumer versions together.
 
 | Component | Documentation |
 |---|---|
-| Bridge and auction core | [bridge/](bridge/README.md) |
-| Voice Adapter | [adapter-voice/](adapter-voice/README.md) |
-| Whisper RU | [model-whisper-ru/](model-whisper-ru/README.md) |
-| Demo Subscriber | [subscribers/demo/](subscribers/demo/README.md) |
-| Audiolab | [tools/audiolab/](tools/audiolab/README.md) |
+| Bridge and auction core | [development/bridge/](development/bridge/README.md) |
+| Voice Adapter | [development/adapter-voice/](development/adapter-voice/README.md) |
+| Whisper RU | [development/model-whisper-ru/](development/model-whisper-ru/README.md) |
+| Demo Subscriber | [development/subscribers/demo/](development/subscribers/demo/README.md) |
+| Audiolab | [development/tools/audiolab/](development/tools/audiolab/README.md) |
 
-The histories ofthe former component repositories and the original `Skyrim-Mods/speechbroker` branch are retained in `main`. Binary plugins and audio recordings use Git LFS (`git lfs install` before cloning). External model weights, runtime libraries, build output and credentials stay outside Git; follow the module recipes.
+The histories of the former component repositories and the original `Skyrim-Mods/speechbroker` branch are retained in Git. Binary plugins and audio recordings use Git LFS (`git lfs install` before cloning). External model weights, runtime libraries, build output and credentials stay outside Git; follow the module recipes.
 
 ## Development assistance
 
