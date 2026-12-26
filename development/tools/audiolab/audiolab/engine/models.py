@@ -95,6 +95,7 @@ class WhisperAdapter(ModelAdapter):
         if key not in WhisperAdapter._shared:
             WhisperAdapter._shared[key] = WhisperModel(
                 path,
+                local_files_only=True,
                 device=self.settings.get("device", "cuda"),
                 compute_type=self.settings.get("compute", "float16"))
         self.model = WhisperAdapter._shared[key]

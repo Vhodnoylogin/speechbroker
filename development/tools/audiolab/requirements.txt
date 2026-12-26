@@ -10,10 +10,7 @@
 #     python -m venv .venv
 #     .venv\Scripts\pip install -r requirements.txt
 
-numpy==2.5.2                    # sound as an array, everywhere
-sounddevice==0.5.6              # the inputs and the outputs, recording and playing back
-faster-whisper==1.2.1           # the python model driver, engine/models.py
-piper-tts==1.7.0                # the synthesis of the reference corpus, synth.py
+-r requirements-voice.txt
 
 # CTranslate2 loads cublas and cudnn BY BARE NAME, and nobody registers their
 # folders any more - that used to happen as a side effect of importing torch.

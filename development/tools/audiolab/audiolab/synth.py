@@ -18,8 +18,10 @@ RATE = 16000
 
 
 class Synth:
-    def __init__(self, voice_path: pathlib.Path):
+    def __init__(self, voice_path: pathlib.Path, *, stable=False):
         self.voice_path = voice_path
+        self._stable = stable
+        self._settings = None
         self._voice = None
         self._rate = 22050
         self.error = ""
@@ -32,7 +34,10 @@ class Synth:
         if self._voice is not None:
             return True
         try:
-            from piper import PiperVoice
+            from piper import PiperVoice, SynthesisConfig
+            if self._stable:
+                # A voice check should exercise the same sound on each run.
+                self._settings = SynthesisConfig(noise_scale=0.0, noise_w_scale=0.0)
             self._voice = PiperVoice.load(str(self.voice_path))
             self._rate = int(getattr(self._voice.config, "sample_rate", 22050))
             self.error = ""
@@ -43,7 +48,7 @@ class Synth:
 
     def _one(self, text: str) -> np.ndarray:
         chunks = []
-        for piece in self._voice.synthesize(text):
+        for piece in self._voice.synthesize(text, syn_config=self._settings):
             raw = getattr(piece, "audio_int16_bytes", None)
             if raw is None:
                 raw = piece if isinstance(piece, (bytes, bytearray)) else piece.audio_int16_bytes
@@ -51,7 +56,7 @@ class Synth:
         return np.concatenate(chunks) if chunks else np.zeros(0, dtype="<i2")
 
     def say(self, sentences: List[str], gaps_ms: Optional[List[int]] = None,
-            tail_ms: int = 1800) -> np.ndarray:
+            tail_ms: int = 1800, lead_ms: int = 0) -> np.ndarray:
         """Склеить предложения с паузами между ними и хвостом тишины."""
         if not self.load():
             return np.zeros(0, dtype="float32")
@@ -71,4 +76,4 @@ class Synth:
             want = int(len(pcm) * RATE / self._rate)
             pcm = np.interp(np.linspace(0, len(pcm) - 1, want),
                             np.arange(len(pcm)), pcm).astype("float32")
-        return pcm
+        return np.pad(pcm, (lead_ms * RATE // 1000, 0)) if lead_ms else pcm

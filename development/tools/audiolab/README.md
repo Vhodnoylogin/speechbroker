@@ -2,9 +2,10 @@
 
 *In Russian: [README.ru.md](README.ru.md). English is the source language; the other is a translation.*
 
-**This is not a mod, and nothing here reaches a player.** It is a utility of Speech Broker, and it
-lives under `tools/` for that reason: everything in a `tools/` folder of this module is for whoever
-works on it, and the lay-out scripts never look here.
+Audiolab is a developer utility outside the game packages. For Russian dialogue
+in Skyrim Autotest, use the [local voice worker](docs/voice-worker.md).
+The worker reuses the studio's local synthesis and recognition engines through
+standard input and output. No studio web server is needed.
 
 It exists because the module has to be tested against real speech. A model is judged by what it
 does with a recording of a human voice, and a recording is worth nothing without the text of what
@@ -87,8 +88,7 @@ it is in `.gitignore`, and the way to get it back is to run the command.
 The studio — recording and listening by hand, through a page — is started separately, by
 `studio.cmd`; see below.
 
-**It has no environment of its own.** It used to borrow the one of the voice service, and that
-service is gone:
+Create an environment for the full studio and GPU benchmarks with the following commands.
 
     python -m venv .venv
     .venv\Scripts\pip install -r requirements.txt
@@ -104,10 +104,10 @@ the settings of the python model driver — which weights, on which device, with
 the numbers the dissolved service ran with, kept so that a word error rate measured today is
 comparable with what is written down in `docs/measurements.md`.
 
-**The weights.** `weightsRoot` points at `../../model-whisper-ru/weights`, and each model names a
-folder under it by the same id its listing in that mod uses — so the tooling and the mod look at the
-same files, and neither one carries a path of its own. On a machine where the weights lie elsewhere,
-set `AUDIOLAB_WEIGHTS`; it replaces the key whole. The same way `AUDIOLAB_ENGINE` replaces
+**The weights.** `weightsRoot` locates the CTranslate2 models under
+`Tools/Speech Models/ctranslate2` in the workspace. The native game model uses
+separate GGML files. Set `AUDIOLAB_WEIGHTS` to override the studio root.
+The same way `AUDIOLAB_ENGINE` replaces
 `engineSettings`, which points at the settings of the adapter: the tuned numbers of the ears — the
 pacer, the word classes, the weights of completeness — are read from there and are **not** copied
 here, so that a replay always runs with the numbers the game runs with.

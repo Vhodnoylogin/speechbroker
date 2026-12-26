@@ -26,6 +26,12 @@ would lock it up there.
     traced back to the line of python it was measured with. See README.md and
     docs/measurements.md.
 """
-from .studio import Studio
-
 __all__ = ["Studio"]
+
+
+def __getattr__(name):
+    # File-only clients and status probes must also work without PortAudio.
+    if name == "Studio":
+        from .studio import Studio
+        return Studio
+    raise AttributeError(name)

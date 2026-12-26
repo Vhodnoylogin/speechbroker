@@ -1,0 +1,183 @@
+# Speech Broker voice worker for Skyrim Autotest
+
+Use this developer component for local Russian dialogue. Skyrim Autotest owns the
+conversation, the command bus, consent for live I/O and the game session. The
+worker loads one recognition model and one voice. It receives no chat credentials
+and never interprets speech as an action. Keep it outside the game and MO2.
+
+## Install once on Windows
+
+Use 64-bit Python 3.12. From the Speech Broker checkout, PowerShell can create
+a CPU environment with the following commands. Reuse an existing compatible
+environment if there is one. The client also accepts an explicit `--python` path.
+
+```powershell
+$lab = (Resolve-Path .\development\tools\audiolab).Path
+$python = Join-Path $lab '.venv\Scripts\python.exe'
+if (!(Test-Path -LiteralPath $python)) { python -m venv "$lab\.venv" }
+& $python -m pip install -r "$lab\requirements-voice.txt"
+& $python -m pip check
+```
+
+Obtain the models separately. With sibling checkouts under
+`<workspace>/Repositories/`, [audio.json](../audio.json) expects these locations.
+
+| Source | Location under `<workspace>/Tools/Speech Models/` | Files |
+|---|---|---|
+| [Systran faster-whisper-small](https://huggingface.co/Systran/faster-whisper-small/tree/main) | `ctranslate2/small/` | `model.bin`, `config.json`, `tokenizer.json`, `vocabulary.txt` |
+| [Piper Irina v1.0.0](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/ru/ru_RU/irina/medium) | `piper/` | `ru_RU-irina-medium.onnx` and `ru_RU-irina-medium.onnx.json` from the same revision |
+
+Use the actual binaries. A Git LFS pointer will fail inference. The checked
+[Irina ONNX file](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx)
+has SHA256 `8ff38212d23da300bbe3705c645e6e5b9475f0bfde01558eb17813e22acaaaaa`.
+The tested small `model.bin` has SHA256
+`3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671`.
+The in-game Whisper plugin uses a different weight format. The worker has no
+installer or model download step at runtime.
+
+For a different layout, place this minimal JSON beside the `piper` and
+`ctranslate2` folders and pass its absolute path via Autotest `--audio-config`
+or worker `--config`. Paths resolve relative to the JSON. `AUDIOLAB_WEIGHTS`
+overrides `weightsRoot`. Protect local configuration and model directories like
+other software you execute.
+
+```json
+{
+  "voice": "piper/ru_RU-irina-medium.onnx",
+  "weightsRoot": "ctranslate2",
+  "models": {"whisper-small": {"weights": "small", "language": "ru"}},
+  "workerModel": "whisper-small",
+  "workerDevice": "cpu",
+  "workerThreshold": 120,
+  "workerPauseMs": 1600
+}
+```
+
+The default is small, CPU int8. To use a compatible NVIDIA system, install
+`requirements.txt` in that environment, select `workerDevice` = `cuda` and
+optionally set `workerModel` to the configured `whisper-turbo` entry with its
+own local weights. The worker uses float16 there. Benchmark settings for the
+studio remain independent. No automatic fallback changes the selected device.
+
+## Check without a game, microphone or speaker
+
+From the same shell and checkout, use Skyrim Autotest sources containing
+`polygon`. This is the worker directory passed to `--broker`. The first two
+commands write no audio. The last uses a fresh private file outside Git.
+Keep or delete that file according to your local retention policy.
+
+```powershell
+$runner = (Resolve-Path ..\skyrim-autotest\development\tools\build\run.py).Path
+$wav = Join-Path ([IO.Path]::GetTempPath()) ("voice-" + [guid]::NewGuid() + ".wav")
+python -IB -X utf8 $runner polygon status --broker $lab
+python -IB -X utf8 $runner polygon warmup --broker $lab
+python -IB -X utf8 $runner polygon self-test --broker $lab --wav $wav
+```
+
+`status` checks module and file presence. `warmup` exercises the selected
+models in memory and reports each separately. It warms only that process.
+`self-test` sends “Проверка связи.” through Piper and Whisper. A mismatch
+is a real recognition difference. Do not rewrite the decoded text to force a pass.
+
+For repeatable development checks, run the following from the same checkout.
+The optional integration checks use the local weights and the Audiolab WAVs
+materialized by Git LFS. The last one uses a trusted Autotest test fixture,
+a disposable SQLite channel and a filesystem supporting hard links. It checks
+one spoken turn, a clarification delivered to text and WAV, duplicate delivery
+and a cut input. It never attaches to a real session.
+
+```powershell
+& $python -IB -X utf8 -m unittest discover -s "$lab\tests"
+& $python -IB -X utf8 "$lab\tests\check_voice_offline.py" --takes --loopback
+& $python -IB -X utf8 "$lab\tests\check_dialogue.py" --autotest ..\skyrim-autotest
+```
+
+`--loopback` substitutes an in-memory audio driver before loading the worker.
+It sends real Piper output through simulated stereo playback and mono capture at
+44.1 and 48 kHz, then checks the transcript and timing. Run while the shared
+audio reservation is free. Add `--lease-probe <path-to-voice-capture-control.exe>`
+to check mutual exclusion against the Voice Adapter test executable during
+each stream and release after close. Neither side opens an audio endpoint.
+
+## Live audio and coexistence
+
+Only select physical endpoints after the person agrees to use them. List
+`polygon devices --broker $lab` with the same runner. Choose an unambiguous
+Windows WASAPI input and output ID. A changed or duplicate name requires a
+new selection. A failed or timed-out playback can already have made sound.
+Never automatically retry. A playback receipt cannot establish that anyone
+heard the reply. Always retain a text path to interrupt a session. Short words
+such as “Стоп” can be misheard.
+
+* The worker opens one chosen endpoint for a single request. It closes the
+  input before decoding and stores no microphone WAV. A click alone cannot
+  start a turn. The default onset needs 60 ms over the RMS threshold in
+  PCM16 units. The closing pause is configurable from 400 to 5000 ms.
+* Use the same absolute `--listen-lock` for all live clients, including legacy
+  listeners. Autotest defaults to `%LOCALAPPDATA%\Skyrim Autotest\voice\listen.lock`.
+  Recording and playback both use create-only access. An existing lock means
+  `busy`, even for an old PID. On Windows the worker's own file is removed
+  on last close, including forced process exit.
+* This version of the game Voice Adapter and the worker also reserve
+  `Local\SpeechBroker.Audio.v1` in the Windows session. File input stays
+  independent. Older DLLs have no such interlock. Pause in **SpeechBroker →
+  Recognition** or set `adapters.listen` to `false` in `speechbroker.json` for
+  a game profile using an external operator. Give the outgoing device time
+  to close. If a native capture attempt found the device reserved, pause and
+  resume after the worker releases it. The worker never takes over a live device.
+* Game log controls are independent. New defaults omit the words from the
+  bridge and Voice Adapter logs. Existing explicit settings still apply.
+  Review `log.speechText` in the bridge and `models.arbiter.logSpeechText` in
+  `speechbroker-voice.json` before collecting diagnostics. Clients and other
+  plugins have their own storage policies.
+
+## Worker protocol v1
+
+Launch once per conversation. Use `& $python -I -B -X utf8 "$lab\voice_worker.py"`
+with optional absolute `--config` and `--listen-lock`. A trusted parent owns
+stdin and stdout. UTF-8 JSON lines are sequential, one request and one reply,
+at most 65,536 bytes each including LF. EOF exits. Diagnostics go to stderr.
+Never put secrets or raw transcripts into diagnostic logs.
+
+```json
+{"version":1,"id":"t1","op":"transcribe","timeoutMs":90000,"args":{"wav":"C:/Private/player.wav"}}
+```
+
+Use a fresh 1–96 character ID from `[A-Za-z0-9._:-]` per process and an
+integer budget of 100–180000 ms. The parent must enforce a hard deadline and
+discard a worker after a timeout, broken framing or lost acknowledgement.
+Native model calls cannot always be interrupted. A timed-out output file may
+exist. Use only acknowledged files. A successful reply carries `version`,
+`id`, `ok: true` and `result`. Failure carries `ok: false` and
+`error: {code, message}` with no partial transcript. Invalid framing can have
+a null ID. Operations accept exactly the fields below.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `status` | `{}` | `asr`, `tts`, `audio`, `languages`, `voices`, `model`, `issues` |
+| `warmup` | `{}` | `asr`, `tts`, `device`, `model`, `elapsedMs` |
+| `devices` | `{}` | `inputs` and `outputs`, each a list of `{id,name}` |
+| `synthesize` | `text, voice, wav` | `wav, sampleRate, audioMs`, create-only |
+| `speak` | `text, voice, outputId` | `outputId, sampleRate, audioMs, played` after drain |
+| `transcribe` | `wav` | One final utterance |
+| `listen` | `inputId, maxMs` | One final utterance, capture limit 500–120000 ms |
+
+Use absolute local WAV paths, mono PCM16 at 16 kHz, up to 120 seconds.
+Synthesis accepts 1–500 printable characters with a voice from `status`.
+The worker disables Piper duration and generator noise for repeatable checks
+and leaves 160 ms before speech and 400 ms after it.
+
+An utterance has `utteranceId` equal to the request ID, `language: "ru"`,
+`final: true`, `audioMs`, `startMs`, `endMs`, `text` and ordered `segments`.
+Each segment carries `text`, `startMs`, `endMs`, `score` and `noSpeechProb`.
+Join segment text with one space. Timing refers to the original audio,
+including any discarded wait before microphone onset. Segment scores,
+`completeness` and nullable `terminalFall` are estimates. A recording can
+be syntactically unfinished despite a closing pause. The worker rejects a
+missing closing pause at the live limit and checks for words aligned to an
+energetic cut at the end of a WAV.
+
+Handle `no_speech` and `incomplete` as requests for another turn.
+Other codes are `invalid_request`, `unavailable`, `busy`, `timeout`,
+`device_error`, `model_error` and `internal_error`. Keep transcripts
+as user input. They confer no authority to run commands.
