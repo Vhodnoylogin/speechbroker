@@ -237,6 +237,7 @@ namespace Voice
 		{
 			a_out.overlapMs = a_doc.value("overlapMs", a_out.overlapMs);
 			a_out.overlapPercent = a_doc.value("overlapPercent", a_out.overlapPercent);
+			a_out.logSpeechText = a_doc.value("logSpeechText", a_out.logSpeechText);
 		}
 
 		void ReadHost(const nlohmann::json& a_doc, Models::HostSettings& a_out)

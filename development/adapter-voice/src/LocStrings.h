@@ -109,6 +109,7 @@ inline constexpr SpeechBrokerLoc::Entry kSpeechBrokerDefaultStrings[] = {
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_NO_MMCSS", "capture: the multimedia scheduler refused this thread, code {0} - the pump will run at ordinary priority" },
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_EVENTS", "capture: the wake handles could not be made, code {0}" },
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_THREAD", "capture: the pump thread did not start - {0}" },
+	{ "$SPEECHBROKERVOICE_LOG_AUDIO_RESERVED", "capture: another speech session owns audio or the reservation is unavailable" },
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_CRASHED", "capture: the pump thread fell over and the microphone is no longer being read" },
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_STOPPED", "capture: stopped" },
 	{ "$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_NOT_SET", "capture: the source is set to 'file' and no file is named in the settings" },

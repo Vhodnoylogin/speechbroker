@@ -92,6 +92,7 @@ $SPEECHBROKERVOICE_LOG_CAPTURE_COM	захват: COM не поднялся на 
 $SPEECHBROKERVOICE_LOG_CAPTURE_NO_MMCSS	захват: мультимедийный планировщик отказал потоку, код {0} - накачка пойдёт с обычным приоритетом
 $SPEECHBROKERVOICE_LOG_CAPTURE_EVENTS	захват: не удалось создать сигнальные объекты, код {0}
 $SPEECHBROKERVOICE_LOG_CAPTURE_THREAD	захват: поток накачки не запустился - {0}
+$SPEECHBROKERVOICE_LOG_AUDIO_RESERVED	захват: звуковое устройство занято другим речевым сеансом или его не удалось зарезервировать
 $SPEECHBROKERVOICE_LOG_CAPTURE_CRASHED	захват: поток накачки упал, и микрофон больше не читается
 $SPEECHBROKERVOICE_LOG_CAPTURE_STOPPED	захват: остановлен
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_NOT_SET	захват: источником выбран 'file', а файл в настройках не назван

@@ -166,6 +166,9 @@ namespace Voice
 
 		bool Running() const noexcept { return _running.load(std::memory_order_acquire); }
 
+		// Read only by CaptureControl while the consumer is stopped.
+		std::int64_t NextTurnId() const noexcept { return _nextTurnId; }
+
 		// The number the dispatch half must publish as
 		// SpeechBrokerVoiceSession::maxRequestSamples. It is VadSettings::maxUttSec
 		// in samples and it is the SAME number that ends a turn: a ceiling that was

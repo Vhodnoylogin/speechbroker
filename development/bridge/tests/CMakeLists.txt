@@ -20,6 +20,21 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(speechbroker-adapter-lifecycle
+        ../src/test/adapter-lifecycle.cpp ../src/wire/AdapterHost.cpp)
+    target_link_libraries(speechbroker-adapter-lifecycle PRIVATE speechbroker-core)
+    if(MSVC)
+        target_compile_options(speechbroker-adapter-lifecycle PRIVATE
+            /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8)
+    endif()
+    # Config::Load merges new keys back to disk. Keep the input in the build tree.
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/adapter-no-listen.json"
+        CONTENT [=[{"adapters":{"listen":false}}]=])
+    foreach(case IN ITEMS listen disabled registration speech answers reentrant unregister-waits roundtrip)
+        add_test(NAME adapter-${case} COMMAND speechbroker-adapter-lifecycle ${case})
+        set_tests_properties(adapter-${case} PROPERTIES TIMEOUT 10)
+    endforeach()
+
     add_executable(speechbroker-market-lifecycle ../src/test/market-lifecycle.cpp)
     target_link_libraries(speechbroker-market-lifecycle PRIVATE speechbroker-core)
     if(MSVC)

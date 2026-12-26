@@ -604,7 +604,7 @@ namespace Voice::Models
 				same->hypotheses = hypotheses;
 
 				Loc::Debug("$SPEECHBROKERVOICE_LOG_LEDGER_REFINED", _turnId, serial, refined.id,
-					refined.Text());
+					a_arbiter.Settings().logSpeechText ? refined.Text() : "");
 				out.push_back(std::move(refined));
 				continue;
 			}
@@ -639,7 +639,8 @@ namespace Voice::Models
 			piece.emittedMs = elapsed;
 
 			Loc::Debug("$SPEECHBROKERVOICE_LOG_LEDGER_SLICE", _turnId, serial, piece.id,
-				piece.startMs, piece.endMs, piece.complete, piece.supersedes.size(), piece.Text());
+				piece.startMs, piece.endMs, piece.complete, piece.supersedes.size(),
+				a_arbiter.Settings().logSpeechText ? piece.Text() : "");
 
 			_sent.push_back(piece);
 			out.push_back(std::move(piece));

@@ -8,6 +8,10 @@
 # translation is a part of the module, not a mod to install next to it. Adding
 # a language means adding a file here and laying the mod out again.
 
+$SPEECHBROKER_MENU_LISTEN	Распознавание
+$SPEECHBROKER_LISTEN_PAUSE	Приостановить распознавание речи
+$SPEECHBROKER_LISTEN_HELP	Во время паузы микрофон доступен другим приложениям.\nВозобновите распознавание, когда другое приложение освободит звук.\nЧтобы запускать игру без распознавания, задайте adapters.listen значение false в speechbroker.json.
+$SPEECHBROKER_LISTEN_DISABLED	Распознавание речи отключено параметром adapters.listen в speechbroker.json.
 $SPEECHBROKER_MENU_LOG	Журнал
 $SPEECHBROKER_LOG_TITLE	Журнал моста
 $SPEECHBROKER_LOG_LEVEL	Сколько писать

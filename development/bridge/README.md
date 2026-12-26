@@ -24,6 +24,21 @@ everything else the mod fetches with the `SpeechBroker.*` functions by that numb
 from inside an event, and that is deliberate: a payload inside the event would force the bridge to
 guess what exactly each subscriber is going to need.
 
+## Releasing the microphone
+
+Choose **SpeechBroker → Recognition → Pause speech recognition**. Wait for the
+adapter to close the device before starting a voice conversation in
+[Skyrim Autotest](../tools/audiolab/docs/voice-worker.md). Resume when the
+other application releases audio. The bridge remembers the selected adapter.
+For a profile that always uses an external listener, set `adapters.listen` to
+`false` in `speechbroker.json`. The menu respects this setting.
+
+Only the selected `asr` source can submit new utterances. The bridge assigns
+speech synthesis independently. Only the original speaker can complete a job.
+Outstanding speech jobs end as `failed` if that adapter unregisters.
+The default for `log.speechText` is off. Check existing settings on upgrade
+and review the [Voice Adapter log](../adapter-voice/README.md) separately.
+
 ## Two layers: the core and SKSE
 
 The bridge is split in two, and the split is held by the build rather than by a promise.

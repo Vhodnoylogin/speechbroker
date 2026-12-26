@@ -1,5 +1,6 @@
 #include "PapyrusApi.h"
 
+#include "core/DeliveryProbe.h"
 #include "core/Events.h"
 #include "core/Log.h"
 #include "core/Settings.h"
@@ -9,9 +10,6 @@
 
 #include <SKSE/SKSE.h>
 
-#include <atomic>
-#include <chrono>
-
 // The voice going out, the choice of adapter and the self-test of delivery:
 // everything that leaves the game for the models, and the loop that proves the
 // events come back.
@@ -19,9 +17,7 @@ namespace SpeechBroker
 {
 	namespace
 	{
-		std::atomic_int32_t                                g_pingToken{ 0 };
-		std::atomic<std::chrono::steady_clock::time_point> g_pingSentAt{};
-		std::atomic_bool                                   g_pongHeard{ false };
+		DeliveryProbe g_probe;
 	}
 
 	std::vector<RE::BSFixedString> PapyrusApi::GetAdapters(Tag)
@@ -91,17 +87,18 @@ namespace SpeechBroker
 	// the bridge any other way.
 	void PapyrusApi::SelfTest(Tag)
 	{
-		const auto token = ++g_pingToken;
-		g_pongHeard.store(false);
+		const auto token = g_probe.Begin();
 		Log::Info("$SPEECHBROKER_LOG_SELFTEST_START", token);
 
 		// The ring is deliberately put off. A script subscribes to SpeechBroker_Ping in the
 		// same line where it asks for the self-test, and an instant broadcast would
 		// outrun its subscription - the result would be a false "does not arrive".
 		// Two seconds with room to spare.
-		Scheduler::Get().After(std::chrono::seconds(2), [token]() {
+		Scheduler::Get().After(DeliveryProbe::delay, [token]() {
 			MainThread::Post([token]() {
-				g_pingSentAt.store(std::chrono::steady_clock::now());
+				if (!g_probe.Sent(token)) {
+					return;
+				}
 				Log::Info("$SPEECHBROKER_LOG_SELFTEST_PING", token);
 				Events::Send("SpeechBroker_Ping", "", static_cast<float>(token));
 			});
@@ -110,8 +107,8 @@ namespace SpeechBroker
 		// The verdict is passed on a deadline of its own rather than by sleeping in
 		// the same thread: there is one scheduler for everybody and it must not be
 		// taken up with waiting.
-		Scheduler::Get().After(std::chrono::seconds(7), [token]() {
-			if (!g_pongHeard.load()) {
+		Scheduler::Get().After(DeliveryProbe::delay + DeliveryProbe::window, [token]() {
+			if (g_probe.Expire(token)) {
 				Log::Error("$SPEECHBROKER_LOG_SELFTEST_FAILED", token);
 			}
 		});
@@ -119,9 +116,8 @@ namespace SpeechBroker
 
 	void PapyrusApi::Pong(Tag, std::int32_t a_token)
 	{
-		g_pongHeard.store(true);
-		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-			std::chrono::steady_clock::now() - g_pingSentAt.load()).count();
-		Log::Info("$SPEECHBROKER_LOG_SELFTEST_OK", a_token, ms);
+		if (const auto ms = g_probe.Answer(a_token)) {
+			Log::Info("$SPEECHBROKER_LOG_SELFTEST_OK", a_token, *ms);
+		}
 	}
 }

@@ -82,6 +82,9 @@ namespace SpeechBroker
 		std::vector<std::string> topicOrder{ "channel", "dialogue", "menu", "combat", "world" };
 		std::vector<std::string> dialogueMenuNames{ "Dialogue Menu" };
 
+		// Leave the microphone free for a separate operator when disabled.
+		bool listen{ true };
+
 		// Who is named the source for a capability right in the settings; empty
 		// means the source is chosen by order of registration.
 		std::string PrimaryAdapter(const std::string& a_capability) const;

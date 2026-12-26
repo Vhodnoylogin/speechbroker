@@ -12,6 +12,10 @@
 #include "speechbroker-loc.h"
 
 inline constexpr SpeechBrokerLoc::Entry kSpeechBrokerDefaultStrings[] = {
+	{ "$SPEECHBROKER_MENU_LISTEN", "Recognition" },
+	{ "$SPEECHBROKER_LISTEN_PAUSE", "Pause speech recognition" },
+	{ "$SPEECHBROKER_LISTEN_HELP", "Pausing releases the microphone for other applications.\\nResume after the other application has stopped using audio.\\nTo start with recognition off, set adapters.listen to false in speechbroker.json." },
+	{ "$SPEECHBROKER_LISTEN_DISABLED", "Speech recognition is disabled by adapters.listen in speechbroker.json." },
 	{ "$SPEECHBROKER_MENU_LOG", "Log" },
 	{ "$SPEECHBROKER_LOG_TITLE", "Bridge log" },
 	{ "$SPEECHBROKER_LOG_LEVEL", "How much to write" },

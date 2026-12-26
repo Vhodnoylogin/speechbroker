@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
-# The Speech Broker test adapter: an ordinary SKSE plugin, which is to say a mod. It
-# talks to the bridge by calling a function inside the process of the game;
-# outward, to the voice service, it goes over HTTP by itself. It is built apart
+# The Speech Broker voice adapter talks to the bridge and model plugins
+# through interfaces in the game process. It is built apart
 # from the bridge and knows nothing about its sources - only the contract is
 # taken from the bridge, and it is taken from the installed mod, the SDK folder.
 # The path to it is set in config/build.json under the sdk key.
@@ -132,3 +131,26 @@ target_link_libraries(SpeechBrokerVoiceAdapter PRIVATE
     ole32
     avrt
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(voice-capture-control tests/capture-control.cpp)
+    target_include_directories(voice-capture-control PRIVATE src)
+    add_test(NAME voice-capture-control COMMAND voice-capture-control)
+    set_tests_properties(voice-capture-control PROPERTIES TIMEOUT 15)
+
+    # Exercise the same file pump, ring and segmentation used by the DLL.
+    file(GLOB VOICE_CAPTURE_SOURCES CONFIGURE_DEPENDS src/audio/*.cpp src/turn/*.cpp)
+    add_executable(voice-file-check tests/file-replay.cpp src/Loc.cpp ${VOICE_CAPTURE_SOURCES})
+    target_include_directories(voice-file-check PRIVATE src "${SPEECHBROKER_SDK}")
+    target_link_libraries(voice-file-check PRIVATE spdlog::spdlog ole32 avrt)
+    if(MSVC)
+        target_compile_options(voice-file-check PRIVATE /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8 /wd4324)
+    endif()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME voice-file-replay COMMAND "${Python3_EXECUTABLE}" -IB
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>")
+        set_tests_properties(voice-file-replay PROPERTIES TIMEOUT 20)
+    endif()
+endif()

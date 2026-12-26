@@ -4,9 +4,10 @@
     "level": "info",
     "file": "speechbroker.log",
     "maxSizeKb": 4096,
-    "speechText": true
+    "speechText": false
   },
   "adapters": {
+    "listen": true,
     "primary": {}
   },
   "topics": {

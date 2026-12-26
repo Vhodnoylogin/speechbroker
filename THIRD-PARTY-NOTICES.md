@@ -10,7 +10,7 @@ Speech Broker itself is MIT — see `LICENSE`.
 | [fmt](https://github.com/fmtlib/fmt) | bridge, voice adapter | MIT |
 | [spdlog](https://github.com/gabime/spdlog) | bridge, voice adapter | MIT |
 | [nlohmann/json](https://github.com/nlohmann/json) | bridge, voice adapter | MIT |
-| [cpp-httplib](https://github.com/yhirose/cpp-httplib) | voice adapter | MIT |
+| [cpp-httplib](https://github.com/yhirose/cpp-httplib) | historical HTTP integration | MIT |
 | [rapidcsv](https://github.com/d99kris/rapidcsv) | bridge | BSD-3-Clause |
 | [SKSE Menu Framework](https://github.com/QTR-Modding/SKSE-Menu-Framework-3-Example) header | bridge | MIT |
 

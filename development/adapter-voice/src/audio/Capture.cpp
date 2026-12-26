@@ -13,6 +13,7 @@
 #endif
 
 #include "audio/Capture.h"
+#include "audio/AudioLease.h"
 
 #include "Loc.h"
 #include "audio/Devices.h"
@@ -506,7 +507,12 @@ namespace Voice
 				if (settings.source == Source::File) {
 					FileProc();
 				} else {
-					DeviceProc();
+					AudioLease lease;
+					if (lease) {
+						DeviceProc();
+					} else {
+						Loc::Warn("$SPEECHBROKERVOICE_LOG_AUDIO_RESERVED");
+					}
 				}
 			} catch (...) {
 				try {

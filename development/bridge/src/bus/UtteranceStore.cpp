@@ -63,6 +63,9 @@ namespace SpeechBroker
 	{
 		std::scoped_lock lock(_mutex);
 		return Mutate(a_id, [&](Utterance& item) {
+			if (item.adapterRegistration != a_utterance.adapterRegistration) {
+				return false;
+			}
 			item.text = a_utterance.text;
 			item.alternatives = a_utterance.alternatives;
 			item.score = a_utterance.score;

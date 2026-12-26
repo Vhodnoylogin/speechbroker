@@ -93,6 +93,7 @@ namespace SpeechBroker
 		topicOrder         = cfg.Value<std::vector<std::string>>("/topics/order").value_or(topicOrder);
 		dialogueMenuNames  = cfg.Value<std::vector<std::string>>("/topics/dialogueMenuNames")
 		                        .value_or(dialogueMenuNames);
+		listen             = cfg.Value<bool>("/adapters/listen").value_or(listen);
 		_primary           = cfg.Value<std::unordered_map<std::string, std::string>>("/adapters/primary")
 		                        .value_or(_primary);
 		logLevel           = cfg.Value<std::string>("/log/level").value_or(logLevel);

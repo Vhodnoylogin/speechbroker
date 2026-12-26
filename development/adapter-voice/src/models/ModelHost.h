@@ -9,6 +9,7 @@
 #include "models/Reputation.h"
 
 #include "turn/Ears.h"
+#include "turn/CaptureControl.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -32,10 +33,8 @@ namespace Voice::Models
 	// docs/model-host.md calls an obligation of the adapter is a member of this
 	// class or of something it owns.
 	//
-	// THE GAME THREAD ENTERS THIS CLASS EXACTLY ONCE AND NOWHERE ELSE: Register,
-	// which a shim calls back out of its own SKSE message handler. It is
-	// deliberately trivial. Bring-up, Start, Submit, Stop, the deadlines and the
-	// assembling all run on threads of ours.
+	// Model registration and bridge role notifications must not block the game
+	// thread on device I/O. Bring-up, Submit and assembly use worker threads.
 	//
 	// IT USED TO BE TWICE, AND THE SECOND ONE HAS MOVED OUT. Broadcast - the SKSE
 	// dispatch of the table at kDataLoaded - is gone from this class: it is the one
@@ -189,18 +188,13 @@ namespace Voice::Models
 		using Publish = std::function<void(const Slice&)>;
 		void Configure(HostSettings a_settings, EarsSettings a_ears, Publish a_publish);
 
-		// Build the ears, read the calibration, start the scheduler, start the
-		// workers, open the microphone.
+		// Build the ears, read the calibration and start the workers off the
+		// game thread. Capture follows the most recent listening request,
+		// including a role the bridge assigned before DataLoaded.
 		//
-		// NEVER FROM THE THREAD OF THE GAME. Ears::Start opens a device and may
-		// sit through the reopen delays; reading reputations.json touches the
-		// disk. The plugin starts this from a worker, exactly as it already
-		// starts its polling thread.
-		//
-		// False means the sound source did not open. The models are registered
-		// and started anyway: a microphone that failed is a reason to say so
-		// loudly, not a reason to leave three model mods unloaded.
+		// Reports host setup. Microphone readiness is asynchronous and separate.
 		bool Begin();
+		void SetListening(bool active) { _capture.Request(active); }
 
 		// --- the handshake ----------------------------------------------------
 
@@ -590,5 +584,6 @@ namespace Voice::Models
 		std::vector<std::shared_ptr<Collector>> _queue;
 		std::vector<std::thread>                _workers;
 		std::atomic_bool                        _stopping{ false };
+		CaptureControl _capture;
 	};
 }

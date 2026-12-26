@@ -35,6 +35,8 @@ namespace SpeechBroker
 	// the subscriber only the number, and everything else it fetches by function.
 	struct Utterance
 	{
+		// Private bridge identity. An adapter may revise only its own packets.
+		std::uint64_t            adapterRegistration{ 0 };
 		std::int32_t             id{ 0 };
 		bool                     isFinal{ false };
 		std::string              text;

@@ -9,10 +9,9 @@
 #include "core/MainThread.h"
 #include "core/Settings.h"
 
-#include <SKSE/SKSE.h>
-
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace SpeechBroker
 {
@@ -42,6 +41,20 @@ namespace SpeechBroker
 		}
 
 		std::string Safe(const char* a_text) { return a_text ? std::string{ a_text } : std::string{}; }
+
+		void SpeechDone(std::int32_t id)
+		{
+			MainThread::Post([id]() {
+				Events::Send("SpeechBroker_SpeechDone", "", static_cast<float>(id));
+			});
+		}
+
+		void AnswerReady(std::int32_t id)
+		{
+			MainThread::Post([id]() {
+				Events::Send("SpeechBroker_Answer", "", static_cast<float>(id));
+			});
+		}
 	}
 
 	AdapterHost& AdapterHost::Get()
@@ -50,7 +63,7 @@ namespace SpeechBroker
 		return instance;
 	}
 
-	void AdapterHost::Outgoing::Send() const
+	void AdapterHost::Outgoing::Send(SpeechBrokerAPI::JobCallback onJob, void* user) const
 	{
 		if (!onJob) {
 			return;
@@ -77,14 +90,29 @@ namespace SpeechBroker
 
 	void AdapterHost::Dispatch(const std::vector<Outgoing>& a_jobs)
 	{
+		std::scoped_lock dispatch(_dispatchMutex);
 		for (const auto& job : a_jobs) {
-			job.Send();
+			SpeechBrokerAPI::JobCallback onJob;
+			void* user;
+			{
+				// A previous callback may have switched sources or removed and
+				// re-registered a peer. A pending job belongs to the old registration.
+				std::scoped_lock lock(_mutex);
+				const auto it = _adapters.find(job.adapter);
+				if (it == _adapters.end() || it->second.order != job.registration ||
+					(job.kind == SpeechBrokerAPI::kJobListen && it->second.active != job.active)) {
+					continue;
+				}
+				onJob = it->second.onJob;
+				user = it->second.user;
+			}
+			job.Send(onJob, user);
 		}
 	}
 
 	bool AdapterHost::Register(const SpeechBrokerAPI::AdapterInfo& a_info, SpeechBrokerAPI::JobCallback a_onJob, void* a_user)
 	{
-		if (!a_info.id || !a_onJob) {
+		if (!a_info.id || !*a_info.id || !a_onJob) {
 			return false;
 		}
 		// The handshake: the version is checked once, here, and remembered. An adapter
@@ -96,10 +124,14 @@ namespace SpeechBroker
 			return false;
 		}
 
+		std::scoped_lock dispatch(_dispatchMutex);
 		std::vector<Outgoing> pending;
 		{
 			std::scoped_lock lock(_mutex);
 			auto& entry = _adapters[a_info.id];
+			if (entry.order && (entry.onJob != a_onJob || entry.user != a_user)) {
+				return false;
+			}
 			if (entry.order == 0) {
 				entry.order = ++_order;
 			}
@@ -125,13 +157,43 @@ namespace SpeechBroker
 		if (!a_id) {
 			return;
 		}
+		std::scoped_lock dispatch(_dispatchMutex);
 		std::vector<Outgoing> pending;
+		std::vector<std::int32_t> interrupted;
+		std::vector<std::int32_t> unanswered;
 		{
 			std::scoped_lock lock(_mutex);
-			_adapters.erase(a_id);
+			const auto it = _adapters.find(a_id);
+			if (it == _adapters.end()) {
+				return;
+			}
+			std::erase_if(_speaking, [&](const auto& job) {
+				if (job.second != it->second.order) {
+					return false;
+				}
+				_speechResults[job.first] = "failed";
+				interrupted.push_back(job.first);
+				return true;
+			});
+			std::erase_if(_requests, [&](const auto& job) {
+				if (job.second != it->second.order) {
+					return false;
+				}
+				// Wake the subscriber once. GetAnswer returns the empty string
+				// when the original model left without supplying a payload.
+				unanswered.push_back(job.first);
+				return true;
+			});
+			_adapters.erase(it);
 			pending = RecomputeSources();
 		}
 		Dispatch(pending);
+		for (const auto id : interrupted) {
+			SpeechDone(id);
+		}
+		for (const auto id : unanswered) {
+			AnswerReady(id);
+		}
 		Log::Info("$SPEECHBROKER_LOG_ADAPTER_LEFT", a_id);
 	}
 
@@ -172,32 +234,27 @@ namespace SpeechBroker
 	{
 		std::vector<Outgoing> pending;
 
-		const auto chosen = Choose(_adapters, _overrides);
-		_sources = chosen;
+		_sources = Choose(_adapters, _overrides);
+		if (_paused || !Settings::Get().listen) {
+			_sources.erase("asr");
+		}
 
+		const auto listener = _sources.find("asr");
 		for (auto& entry : _adapters) {
-			bool active = false;
-			std::string role;
-			for (const auto& capability : entry.second.provides) {
-				auto it = chosen.find(capability);
-				if (it != chosen.end() && it->second == entry.first) {
-					active = true;
-					role = capability;
-					break;
-				}
-			}
-			if (active == entry.second.active) {
+			// Being the selected speaker does not grant microphone ownership.
+			const bool active = listener != _sources.end() && listener->second == entry.first;
+			const auto& provides = entry.second.provides;
+			const bool canListen = std::ranges::find(provides, "asr") != provides.end();
+			if (entry.second.active == active && (entry.second.notified || !canListen)) {
 				continue;
 			}
 			entry.second.active = active;
+			entry.second.notified = true;
 
-			Outgoing out;
-			out.onJob = entry.second.onJob;
-			out.user = entry.second.user;
-			out.kind = SpeechBrokerAPI::kJobListen;
+			Outgoing out(entry.first, entry.second, SpeechBrokerAPI::kJobListen);
 			out.active = active;
 			out.text = active
-			                  ? fmt::format(fmt::runtime(Loc::Get("$SPEECHBROKER_ADAPTER_MADE_SOURCE")), role)
+			                  ? fmt::format(fmt::runtime(Loc::Get("$SPEECHBROKER_ADAPTER_MADE_SOURCE")), "asr")
 			                  : Loc::Get("$SPEECHBROKER_ADAPTER_OTHER_SOURCE");
 			pending.push_back(std::move(out));
 
@@ -205,6 +262,8 @@ namespace SpeechBroker
 				Loc::Get(active ? "$SPEECHBROKER_WORD_SOURCE" : "$SPEECHBROKER_WORD_IN_RESERVE"));
 		}
 
+		// Ask the outgoing owner to release its device first.
+		std::stable_partition(pending.begin(), pending.end(), [](const auto& job) { return !job.active; });
 		return pending;
 	}
 
@@ -227,12 +286,20 @@ namespace SpeechBroker
 		{
 			std::scoped_lock lock(_mutex);
 			auto entry = _adapters.find(Safe(a_adapterId));
-			if (entry != _adapters.end() && entry->second.contract >= 3) {
+			if (entry == _adapters.end() || !entry->second.active) {
+				return 0;
+			}
+			utterance.adapterRegistration = entry->second.order;
+			if (entry->second.contract >= 3) {
 				utterance.complete = a_in.complete;
 				utterance.lengthClass = a_in.lengthClass;
 				if (a_in.supersedes && a_in.supersedesCount > 0) {
-					swallowed.assign(a_in.supersedes,
-						a_in.supersedes + a_in.supersedesCount);
+					for (std::int32_t i = 0; i < a_in.supersedesCount; ++i) {
+						const auto old = UtteranceStore::Get().Find(a_in.supersedes[i]);
+						if (old && old->adapterRegistration == utterance.adapterRegistration) {
+							swallowed.push_back(old->id);
+						}
+					}
 				}
 			}
 		}
@@ -259,7 +326,6 @@ namespace SpeechBroker
 			} else {
 				Log::Info("$SPEECHBROKER_LOG_REFINED",
 					a_in.refinesId, Safe(a_adapterId), utterance.engine);
-				Log::Debug("$SPEECHBROKER_LOG_UTTERANCE_TEXT", a_in.refinesId, utterance.text);
 			}
 			return a_in.refinesId;
 		}
@@ -269,7 +335,6 @@ namespace SpeechBroker
 			Log::Info("$SPEECHBROKER_LOG_UTTERANCE_FROM_TEXT", id, Safe(a_adapterId), Safe(a_in.text));
 		} else {
 			Log::Info("$SPEECHBROKER_LOG_UTTERANCE_FROM", id, Safe(a_adapterId));
-			Log::Debug("$SPEECHBROKER_LOG_UTTERANCE_TEXT", id, Safe(a_in.text));
 		}
 
 		// Absorption before taking in: if the new piece has swallowed a held one, that
@@ -307,15 +372,18 @@ namespace SpeechBroker
 
 	bool AdapterHost::SetSource(const std::string& a_capability, const std::string& a_adapter)
 	{
+		std::scoped_lock dispatch(_dispatchMutex);
 		std::vector<Outgoing> pending;
 		{
 			std::scoped_lock lock(_mutex);
-			if (!a_adapter.empty() && _adapters.find(a_adapter) == _adapters.end()) {
-				return false;
-			}
 			if (a_adapter.empty()) {
 				_overrides.erase(a_capability);
 			} else {
+				const auto entry = _adapters.find(a_adapter);
+				if (entry == _adapters.end() ||
+					std::ranges::find(entry->second.provides, a_capability) == entry->second.provides.end()) {
+					return false;
+				}
 				_overrides[a_capability] = a_adapter;
 			}
 			pending = RecomputeSources();
@@ -343,8 +411,27 @@ namespace SpeechBroker
 		return out;
 	}
 
+	void AdapterHost::PauseListening(bool paused)
+	{
+		std::scoped_lock dispatch(_dispatchMutex);
+		std::vector<Outgoing> pending;
+		{
+			std::scoped_lock lock(_mutex);
+			_paused = paused;
+			pending = RecomputeSources();
+		}
+		Dispatch(pending);
+	}
+
+	bool AdapterHost::ListeningPaused() const
+	{
+		std::scoped_lock lock(_mutex);
+		return _paused;
+	}
+
 	void AdapterHost::ReloadConfig()
 	{
+		std::scoped_lock dispatch(_dispatchMutex);
 		Config::Get().Load(Config::Get().Path());
 		// The snapshot of the settings lives apart from the document, so it has to be
 		// rebuilt - otherwise rereading the file would change nothing.
@@ -364,10 +451,7 @@ namespace SpeechBroker
 		{
 			std::scoped_lock lock(_mutex);
 			for (auto& entry : _adapters) {
-				Outgoing out;
-				out.onJob = entry.second.onJob;
-				out.user = entry.second.user;
-				out.kind = SpeechBrokerAPI::kJobVocabulary;
+				Outgoing out(entry.first, entry.second, SpeechBrokerAPI::kJobVocabulary);
 				out.phrases = a_phrases;
 				pending.push_back(std::move(out));
 			}
@@ -396,11 +480,9 @@ namespace SpeechBroker
 
 			speechId = _nextSpeech++;
 			target = source->second;
+			_speaking.emplace(speechId, adapter->second.order);
 
-			Outgoing out;
-			out.onJob = adapter->second.onJob;
-			out.user = adapter->second.user;
-			out.kind = SpeechBrokerAPI::kJobSpeak;
+			Outgoing out(target, adapter->second, SpeechBrokerAPI::kJobSpeak);
 			out.text = a_text;
 			out.service = a_voice;
 			out.speechId = speechId;
@@ -409,7 +491,7 @@ namespace SpeechBroker
 		}
 		Dispatch(pending);
 
-		Log::Info("$SPEECHBROKER_LOG_SPEECH_SENT", speechId, target, a_text);
+		Log::Info("$SPEECHBROKER_LOG_SPEECH_SENT", speechId, target, Log::ShowSpeech() ? a_text : "");
 		return speechId;
 	}
 
@@ -418,13 +500,18 @@ namespace SpeechBroker
 		std::vector<Outgoing> pending;
 		{
 			std::scoped_lock lock(_mutex);
+			const auto owner = _speaking.find(a_speechId);
+			if (owner == _speaking.end()) {
+				return;
+			}
 			for (auto& entry : _adapters) {
-				Outgoing out;
-				out.onJob = entry.second.onJob;
-				out.user = entry.second.user;
-				out.kind = SpeechBrokerAPI::kJobStop;
+				if (entry.second.order != owner->second) {
+					continue;
+				}
+				Outgoing out(entry.first, entry.second, SpeechBrokerAPI::kJobStop);
 				out.speechId = a_speechId;
 				pending.push_back(std::move(out));
+				break;
 			}
 		}
 		Dispatch(pending);
@@ -452,11 +539,9 @@ namespace SpeechBroker
 
 			requestId = _nextRequest++;
 			target = source->second;
+			_requests.emplace(requestId, adapter->second.order);
 
-			Outgoing out;
-			out.onJob = adapter->second.onJob;
-			out.user = adapter->second.user;
-			out.kind = SpeechBrokerAPI::kJobAsk;
+			Outgoing out(target, adapter->second, SpeechBrokerAPI::kJobAsk);
 			out.requestId = requestId;
 			out.service = a_service;
 			out.payload = a_payload;
@@ -482,21 +567,31 @@ namespace SpeechBroker
 		return it == _speechResults.end() ? std::string{} : it->second;
 	}
 
+	bool AdapterHost::Complete(Owners& pending, const char* adapter, std::int32_t id)
+	{
+		const auto owner = pending.find(id);
+		const auto entry = _adapters.find(Safe(adapter));
+		if (owner == pending.end() || entry == _adapters.end() || owner->second != entry->second.order) {
+			return false;
+		}
+		pending.erase(owner);
+		return true;
+	}
+
 	void AdapterHost::PushAnswer(const char* a_adapterId, std::int32_t a_requestId, bool a_ok,
 		const char* a_payload)
 	{
 		{
 			std::scoped_lock lock(_mutex);
+			if (!Complete(_requests, a_adapterId, a_requestId)) {
+				return;
+			}
 			_answers[a_requestId] = Safe(a_payload);
 		}
 		Log::Info("$SPEECHBROKER_LOG_ANSWER", a_requestId, Safe(a_adapterId),
 			Loc::Get(a_ok ? "$SPEECHBROKER_WORD_SUCCESS" : "$SPEECHBROKER_WORD_FAILURE"));
 
-		// Through the seams of the core rather than straight to SKSE: a seam has a
-		// fallback path with a warning, a direct call has a silent loss.
-		MainThread::Post([a_requestId]() {
-			Events::Send("SpeechBroker_Answer", "", static_cast<float>(a_requestId));
-		});
+		AnswerReady(a_requestId);
 	}
 
 	void AdapterHost::PushSpeechDone(const char* a_adapterId, std::int32_t a_speechId, bool a_ok,
@@ -505,12 +600,13 @@ namespace SpeechBroker
 		const std::string how = a_interrupted ? "interrupted" : (a_ok ? "ok" : "failed");
 		{
 			std::scoped_lock lock(_mutex);
+			if (!Complete(_speaking, a_adapterId, a_speechId)) {
+				return;
+			}
 			_speechResults[a_speechId] = how;
 		}
 		Log::Info("$SPEECHBROKER_LOG_SPEECH_DONE", a_speechId, Safe(a_adapterId), how);
 
-		MainThread::Post([a_speechId]() {
-			Events::Send("SpeechBroker_SpeechDone", "", static_cast<float>(a_speechId));
-		});
+		SpeechDone(a_speechId);
 	}
 }

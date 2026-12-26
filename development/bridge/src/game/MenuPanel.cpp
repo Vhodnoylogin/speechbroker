@@ -3,6 +3,7 @@
 #include "core/Loc.h"
 #include "core/Log.h"
 #include "core/Settings.h"
+#include "wire/AdapterHost.h"
 
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
@@ -42,6 +43,20 @@ namespace SpeechBroker
 				}
 			}
 			return 2;  // info
+		}
+
+		void __stdcall RenderListening()
+		{
+			if (!Settings::Get().listen) {
+				ImGuiMCP::TextUnformatted(Loc::Get("$SPEECHBROKER_LISTEN_DISABLED"));
+				return;
+			}
+			auto& host = AdapterHost::Get();
+			bool paused = host.ListeningPaused();
+			if (ImGuiMCP::Checkbox(Loc::Get("$SPEECHBROKER_LISTEN_PAUSE"), &paused)) {
+				host.PauseListening(paused);
+			}
+			ImGuiMCP::TextUnformatted(Loc::Get("$SPEECHBROKER_LISTEN_HELP"));
 		}
 
 		void __stdcall RenderLog()
@@ -87,6 +102,7 @@ namespace SpeechBroker
 		// it in a list of a dozen sections looks for the name on the Nexus page,
 		// not for a translation of it.
 		SKSEMenuFramework::SetSection("SpeechBroker");
+		SKSEMenuFramework::AddSectionItem(Loc::Get("$SPEECHBROKER_MENU_LISTEN"), RenderListening);
 		SKSEMenuFramework::AddSectionItem(Loc::Get("$SPEECHBROKER_MENU_LOG"), RenderLog);
 		Log::Info("$SPEECHBROKER_LOG_MENU_ADDED");
 	}

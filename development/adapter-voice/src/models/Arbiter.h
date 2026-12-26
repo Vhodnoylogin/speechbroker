@@ -145,6 +145,8 @@ namespace Voice::Models
 		// short stretches, and a fraction for long ones.
 		int overlapMs{ 250 };
 		int overlapPercent{ 50 };
+		// The native adapter has a separate log from the bridge.
+		bool logSpeechText{ false };
 	};
 
 	// Folding several readings of one buffer into one lane.

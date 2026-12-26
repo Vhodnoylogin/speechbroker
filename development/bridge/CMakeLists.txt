@@ -71,14 +71,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(CommonLibSSE)
 
-FetchContent_Declare(
-    httplib
-    GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-    GIT_TAG v0.18.3
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(httplib)
-
 # ------------------------------------------------------- the reference settings
 # The single source of truth is config/speechbroker.default.json. It goes into the
 # binary whole at build time: there is no second copy of the values in the
@@ -191,7 +183,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     speechbroker-core
     CommonLibSSE::CommonLibSSE
     nlohmann_json::nlohmann_json
-    httplib::httplib
 )
 
 # Laying out into mods\ is done by tools/deploy.ps1 and not by a post-build

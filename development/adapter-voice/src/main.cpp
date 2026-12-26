@@ -201,15 +201,14 @@ namespace
 
 	// ------------------------------------------------------------ what comes in
 	//
-	// THREAD: the bridge's, inside our own callback. Everything here either sets an
-	// atomic or copies and returns - the bridge gathers its jobs under a lock and
-	// sends them out without it, and an adapter that worked inside this call would
-	// hold every other adapter behind it.
+	// This runs inside the bridge callback. The capture worker owns device
+	// startup and shutdown so that this callback never waits for WASAPI.
 	void OnJob(const SpeechBrokerAPI::Job& a_job, void*)
 	{
 		switch (a_job.kind) {
 		case SpeechBrokerAPI::kJobListen:
 			Bridge::Get().SetListening(a_job.active);
+			Models::Host::Get().SetListening(a_job.active);
 			Loc::Info("$SPEECHBROKERVOICE_LOG_BRIDGE_ROLE",
 				Loc::Get(a_job.active ? "$SPEECHBROKERVOICE_WORD_I_AM_SOURCE"
 				                      : "$SPEECHBROKERVOICE_WORD_I_AM_RESERVE"),
@@ -243,6 +242,8 @@ namespace
 
 		case SpeechBrokerAPI::kJobAsk:
 			Loc::Info("$SPEECHBROKERVOICE_LOG_NOT_FOR_ME", a_job.service ? a_job.service : "?");
+			// An ASR source can receive Ask("asr", ...). It has no query service.
+			Bridge::Get().RejectRequest(a_job.requestId);
 			break;
 
 		default:
@@ -373,9 +374,7 @@ namespace
 			Loc::Info("$SPEECHBROKERVOICE_LOG_HOST_BROADCAST");
 		}
 
-		// NEVER ON THE THREAD OF THE GAME. Begin opens a capture device, which may
-		// sit through the reopen delays, and reads the calibration off the disk.
-		// A frame is 11.1 ms.
+		// Load calibration off the game thread. Device startup has its own worker.
 		std::thread([]() {
 			if (!Models::Host::Get().Begin()) {
 				Loc::Error("$SPEECHBROKERVOICE_LOG_EARS_NO_SOURCE");

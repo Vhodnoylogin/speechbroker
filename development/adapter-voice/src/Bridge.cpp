@@ -32,4 +32,11 @@ namespace Voice
 		}
 		_speechbroker->PushSpeechDone(_id.c_str(), a_speechId, a_ok, a_interrupted);
 	}
+
+	void Bridge::RejectRequest(std::int32_t a_requestId)
+	{
+		if (_speechbroker) {
+			_speechbroker->PushAnswer(_id.c_str(), a_requestId, false, "");
+		}
+	}
 }

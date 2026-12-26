@@ -51,8 +51,13 @@ Event OnSomething(string asEventName, string asEmpty, float afNumber, Form akSen
 | `SpeechBroker_Revoked`         | уже отданная реплика поглощена более длинной | номер реплики | победитель отменяет сделанное, если умеет |
 | `SpeechBroker_Ready`           | мост готов, игра загружена — участники объявляются заново | версия контракта | `Subscribe`, `RegisterVocabulary`, `Declare` |
 | `SpeechBroker_Ping`            | самопроверка рассылки; отвечает квест-носитель | метка | `Pong` |
-| `SpeechBroker_Answer`          | модель ответила на `Ask` | номер запроса | `GetAnswer` |
+| `SpeechBroker_Answer`          | запрос `Ask` завершён | номер запроса | `GetAnswer` |
 | `SpeechBroker_SpeechDone`      | озвучка завершена | номер озвучки | `GetSpeechResult` |
+
+Смена источника действует на новые задания. Мост принимает результат один раз
+от адаптера, которому выдал задание. Если тот снялся с регистрации до завершения,
+мост отправляет событие завершения. В этом случае `GetAnswer` возвращает пустую
+строку, а `GetSpeechResult` возвращает `failed`.
 
 Сигнатуру задаёт SKSE, менять её нельзя: **имя события, одна строка, одно число**.
 

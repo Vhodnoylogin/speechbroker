@@ -18,9 +18,8 @@ namespace SpeechBroker
 	// so an adapter is obliged only to put the job into a queue of its own and
 	// return.
 	//
-	// The lock is always let go by then: jobs are gathered under it and sent out
-	// after. Otherwise an adapter that answered the bridge from its handler would
-	// seize up for good.
+	// The state lock is released before dispatch. The dispatch gate orders callbacks
+	// with registration changes and allows a callback to call back into the bridge.
 	class AdapterHost final : public SpeechBrokerAPI::ISpeechBroker
 	{
 	public:
@@ -39,6 +38,8 @@ namespace SpeechBroker
 		std::string              Source(const std::string& a_capability) const;
 		std::vector<std::string> AdapterIds() const;
 		void                     ReloadConfig();
+		void                     PauseListening(bool paused);
+		bool                     ListeningPaused() const;
 
 		// The answer of a model and the outcome of speaking: the event carries only a
 		// number, so the subscriber comes here for the content.
@@ -66,6 +67,7 @@ namespace SpeechBroker
 			void*                    user{ nullptr };
 			std::uint64_t            order{ 0 };
 			bool                     active{ false };
+			bool                     notified{ false };
 			// The contract version declared at the handshake. The bridge does not read
 			// fields that did not yet exist in that version.
 			std::uint32_t            contract{ 0 };
@@ -76,9 +78,12 @@ namespace SpeechBroker
 		// of the call, and the call happens after the lock has been let go.
 		struct Outgoing
 		{
-			SpeechBrokerAPI::JobCallback    onJob{ nullptr };
-			void*                    user{ nullptr };
-			std::int32_t             kind{ 0 };
+			Outgoing(const std::string& id, const Entry& entry, std::int32_t job) :
+				adapter(id), registration(entry.order), kind(job) {}
+
+			std::string              adapter;
+			std::uint64_t            registration;
+			std::int32_t             kind;
 			bool                     active{ false };
 			std::string              text;
 			std::string              service;
@@ -87,10 +92,15 @@ namespace SpeechBroker
 			std::int32_t             requestId{ 0 };
 			std::vector<std::string> phrases;
 
-			void Send() const;
+			void Send(SpeechBrokerAPI::JobCallback onJob, void* user) const;
 		};
 
-		static void Dispatch(const std::vector<Outgoing>& a_jobs);
+		void Dispatch(const std::vector<Outgoing>& a_jobs);
+
+		// Job numbers are local to their kind. The original registration owns
+		// each pending result even after a change of the selected source.
+		using Owners = std::unordered_map<std::int32_t, std::uint64_t>;
+		bool Complete(Owners& pending, const char* adapter, std::int32_t id);  // caller holds _mutex
 
 		// The rule "who is the source for a capability", separated from its
 		// consequences. A pure function of which adapters there are, of what the menu
@@ -106,15 +116,20 @@ namespace SpeechBroker
 		// Dispatch.
 		[[nodiscard]] std::vector<Outgoing> RecomputeSources();
 
+		// Acquire before _mutex. Never hold _mutex across a callback.
+		std::recursive_mutex                        _dispatchMutex;
 		mutable std::mutex                           _mutex;
 		std::unordered_map<std::string, Entry>       _adapters;
 		std::unordered_map<std::string, std::string> _sources;
 		std::unordered_map<std::string, std::string> _overrides;
+		bool                                        _paused{ false };
 
 		// The event carries only a number, so the answer itself and the outcome of
 		// speaking have to lie somewhere until the subscriber comes for them.
 		std::unordered_map<std::int32_t, std::string> _answers;
 		std::unordered_map<std::int32_t, std::string> _speechResults;
+		Owners                                       _speaking;
+		Owners                                       _requests;
 		std::uint64_t                                _order{ 0 };
 		std::int32_t                                 _nextSpeech{ 1 };
 		std::int32_t                                 _nextRequest{ 1 };

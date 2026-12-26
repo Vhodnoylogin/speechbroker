@@ -52,8 +52,13 @@ the bridge does not fill in.
 | `SpeechBroker_Revoked`         | an utterance already handed over was absorbed by a longer one | the utterance | the winner undoes what it did, if it can |
 | `SpeechBroker_Ready`           | the bridge is ready, the game is loaded - participants declare themselves again | the contract version | `Subscribe`, `RegisterVocabulary`, `Declare` |
 | `SpeechBroker_Ping`            | the self-test of delivery; the carrier quest answers | the token | `Pong` |
-| `SpeechBroker_Answer`          | a model answered an `Ask` | the request | `GetAnswer` |
+| `SpeechBroker_Answer`          | an `Ask` request ended | the request | `GetAnswer` |
 | `SpeechBroker_SpeechDone`      | speaking finished | the speech | `GetSpeechResult` |
+
+The adapter that received the job owns its result. Switching sources affects new
+jobs. The bridge accepts each result once and ignores replies from other adapters.
+If the original adapter unregisters, the bridge sends the completion event and
+`GetAnswer` returns an empty string or `GetSpeechResult` returns `failed`.
 
 The signature is set by SKSE and must not be changed: **the name of the event, one string, one
 number**.

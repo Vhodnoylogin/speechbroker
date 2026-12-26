@@ -113,8 +113,19 @@ keys there, and the text lives in
 `localization\`, split into sections by file, and turned into what the game reads by the script the
 bridge publishes in its SDK.
 
-What stays as it came is **the recognised speech**: what a person said is data and not a message,
-and it reaches the log in the language it was said in.
+By default the log omits the player's words. Enable `models.arbiter.logSpeechText`
+in `speechbroker-voice.json` to log the original text. Review saved values on
+upgrade. The bridge has its own log setting.
+
+## Using Skyrim Autotest alongside the game
+
+The adapter opens the microphone on a grant from the bridge. A
+[pause in the menu](../bridge/README.md#releasing-the-microphone) stops publication,
+closes the endpoint on a worker thread and discards late recognition results.
+Resuming starts a fresh capture. If the [Autotest voice worker](../tools/audiolab/docs/voice-worker.md)
+already holds the audio reservation, the adapter declines to open the microphone.
+Wait for the conversation to finish, then pause and resume. WAV replay uses no
+physical endpoint.
 
 ## Building
 

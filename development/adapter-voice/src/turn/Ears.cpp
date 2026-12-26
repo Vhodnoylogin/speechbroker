@@ -126,6 +126,7 @@ namespace Voice
 		struct Loop
 		{
 			Ears& e;
+			std::uint32_t initialEpoch;
 
 			// Device samples per read. One block of the device, so that the gate
 			// judges loudness over the same span the reference did rather than over
@@ -217,14 +218,17 @@ namespace Voice
 				}
 
 				const auto wasRate = e._resampler.SourceRate();
-				const bool changed = e._epoch != 0;
+				const bool changed = e._epoch != 0 || a_epoch != initialEpoch;
 
 				// A turn must never span two devices: close the open one properly,
 				// with a final pass, so that the half above is not left waiting for a
 				// pass that is never coming.
 				EndTurn();
 
-				const auto dropped = Drain();
+				// Start cleared the ring before starting its producer. On first
+				// open every queued sample already belongs to this source, even
+				// when an unpaced file ran to EOF before this thread woke up.
+				const auto dropped = changed ? Drain() : 0;
 				if (dropped > 0 && wasRate > 0) {
 					e._lost.fetch_add(dropped * static_cast<std::uint64_t>(kTargetSampleRate) / wasRate,
 						std::memory_order_relaxed);
@@ -460,6 +464,10 @@ namespace Voice
 			// was nothing to do, which is the only case where the thread sleeps.
 			bool Step()
 			{
+				if (e._epoch == 0) {
+					const auto initial = e._capture.Epoch();
+					return initial != 0 && NewEpoch(initial);
+				}
 				// 1. THE SOUND. Either the silence still owed for a hole, or a read.
 				// Never both in one iteration: that is what keeps the silence in the
 				// place the sound went missing from.
@@ -501,16 +509,14 @@ namespace Voice
 				if (epoch != e._epoch) {
 					return NewEpoch(epoch);
 				}
-				if (e._epoch == 0) {
-					return false;  // nothing has opened yet
-				}
-
 				if (got == 0 && zeros == 0) {
 					// The ring is empty, which is the ordinary case between device
 					// periods. For a recording it can also mean there is no more of
 					// it, and then the open turn has to be finished by us: no more
 					// sound will ever arrive to make the pacer's silence run out.
-					if (e._capture.Finished() && !spentSaid) {
+					// The producer may have appended its last block between our
+					// empty read and the acquire of Finished().
+					if (e._capture.Finished() && !spentSaid && e._ring.Available() == 0) {
 						spentSaid = true;
 						Loc::Info("$SPEECHBROKERVOICE_LOG_EARS_SOURCE_SPENT");
 						EndTurn();
@@ -643,6 +649,7 @@ namespace Voice
 		// The state of a session, put back where it starts. Everything here is the
 		// consumer's, and the consumer does not exist yet.
 		_stopping.store(false, std::memory_order_release);
+		_ring.Reset();  // both pump and consumer are stopped here
 		_seenLost = _ring.Lost();  // the tally of the session carries on; the debt does not
 		_epoch = 0;
 		_serial = 0;
@@ -653,14 +660,15 @@ namespace Voice
 
 		// NEVER FROM THE THREAD OF THE GAME: this walks the endpoints and may sit
 		// through the reopen delays.
+		const auto initialEpoch = _capture.Epoch() + 1u;
 		if (!_capture.Start()) {
 			Loc::Error("$SPEECHBROKERVOICE_LOG_EARS_NO_SOURCE");
 			return false;
 		}
 
 		_running.store(true, std::memory_order_release);
-		_consumer = std::thread([this] {
-			Loop loop{ *this };
+		_consumer = std::thread([this, initialEpoch] {
+			Loop loop{ *this, initialEpoch };
 			loop.Run();
 		});
 

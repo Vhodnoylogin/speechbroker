@@ -50,7 +50,8 @@
     "arbiter": {
       "_": "How much of a stretch a second model's fragment must cover before its text counts as being about that stretch. Two numbers and the stricter wins: a floor in milliseconds for short stretches, a fraction for long ones. A weak overlap means the model was talking about the neighbouring phrase.",
       "overlapMs": 250,
-      "overlapPercent": 50
+      "overlapPercent": 50,
+      "logSpeechText": false
     },
 
     "workers": 2,

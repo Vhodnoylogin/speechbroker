@@ -147,8 +147,10 @@ string Function GetTopic(int aiUtteranceId) global native
 ; The bridge's second direction. Both calls hand back a number at once and never
 ; wait: the result arrives as an event, or Papyrus would seize up.
 ;
-;   event "SpeechBroker_SpeechDone", string = ok | interrupted | failed, number = speech id
-;   event "SpeechBroker_Answer",     string = the model's answer,        number = request id
+;   event "SpeechBroker_SpeechDone", number = speech id, call GetSpeechResult
+;   event "SpeechBroker_Answer",     number = request id, call GetAnswer
+; Both event strings are empty. If the adapter leaves before completion,
+; GetSpeechResult returns "failed" and GetAnswer returns an empty string.
 ;
 ; The bridge does not look inside asPayload: what the mod put in is what the adapter
 ; gets out.

@@ -579,16 +579,11 @@ namespace Voice::Models
 			model->Begin();
 		}
 
-		const bool heard = _ears->Start();
-		if (!heard) {
-			// A microphone that failed is a reason to say so loudly, not a reason
-			// to leave three model mods unloaded.
-			Loc::Error("$SPEECHBROKERVOICE_LOG_HOST_NO_EARS");
-		}
+		_capture.Attach(*_ears);
 
 		Loc::Info("$SPEECHBROKERVOICE_LOG_HOST_UP", registered.size(), workers,
 			_ears->MaxRequestSamples());
-		return heard;
+		return true;
 	}
 
 	// --- the registry --------------------------------------------------------
@@ -1121,6 +1116,13 @@ namespace Voice::Models
 		// THE WHOLE BODY IN A catch(...): this runs on the ears' consumer thread,
 		// and an exception escaping a thread procedure is std::terminate.
 		try {
+			if (!_capture.CanPublish(a_pass.turnId)) {
+				// Stop drains the current turn. A withdrawn microphone must not
+				// send that last buffer to any model, including a remote one.
+				std::lock_guard<std::mutex> lock(_ledgers);
+				_byTurn.erase(a_pass.turnId);
+				return;
+			}
 			std::vector<std::shared_ptr<Model>> roster;
 			std::size_t                         registered = 0;
 			bool                                everyoneFinalOnly = true;
@@ -1468,19 +1470,22 @@ namespace Voice::Models
 		// and in one call, because a second worker would otherwise slip between
 		// them (Arbiter.h, TurnLedger::Reconcile).
 		std::vector<Slice> slices;
-		const auto ledger = Ledger(a_collector->TurnId());
-		if (ledger && _ears) {
+		if (_ears && _capture.CanPublish(a_collector->TurnId())) {
+			const auto ledger = Ledger(a_collector->TurnId());
 			slices = ledger->Reconcile(*a_collector, *_arbiter, _ears->Judge(), fall);
 		}
 
 		// (5) OUT. Each publish is on its own: a bridge that threw on one piece
 		// must not swallow the rest of the turn.
 		for (const auto& slice : slices) {
+			if (!_capture.CanPublish(a_collector->TurnId())) {
+				break;
+			}
 			// The score goes out with the piece, and it is the score that LEAVES -
 			// the one the bridge weighs against its own threshold. Without it the
 			// log says what was heard and never how sure of it anybody was.
 			Loc::Info("$SPEECHBROKERVOICE_LOG_SLICE", a_collector->TurnId(), slice.id,
-				slice.startMs, slice.endMs, slice.Text(), slice.complete,
+				slice.startMs, slice.endMs, _settings.arbiter.logSpeechText ? slice.Text() : "", slice.complete,
 				slice.hypotheses.empty() ? 0.0f : slice.hypotheses.front().score);
 
 			// EVERY READING, NOT ONLY THE ONE THAT WON. The line above says what
@@ -1493,7 +1498,7 @@ namespace Voice::Models
 			// again.
 			for (const auto& guess : slice.hypotheses) {
 				Loc::Info("$SPEECHBROKERVOICE_LOG_HYPOTHESIS", slice.id, guess.model,
-					guess.text, guess.score, guess.raw, guess.agreed);
+					_settings.arbiter.logSpeechText ? guess.text : "", guess.score, guess.raw, guess.agreed);
 			}
 
 			if (!_publish) {
@@ -1523,7 +1528,7 @@ namespace Voice::Models
 			}
 		}
 
-		if (a_collector->Final() && !turnStillOpen) {
+		if (!turnStillOpen && (a_collector->Final() || !_capture.CanPublish(a_collector->TurnId()))) {
 			std::shared_ptr<TurnLedger> finished;
 			{
 				std::lock_guard<std::mutex> lock(_ledgers);

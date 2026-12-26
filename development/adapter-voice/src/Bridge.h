@@ -32,6 +32,7 @@ namespace Voice
 		// or is not there.
 		std::int32_t PushUtterance(const SpeechBrokerAPI::UtteranceIn& a_utterance);
 		void         PushSpeechDone(std::int32_t a_speechId, bool a_ok, bool a_interrupted);
+		void         RejectRequest(std::int32_t a_requestId);
 
 		// The bridge made us the source, or told us to fall silent.
 		void SetListening(bool a_on) { _listening.store(a_on); }
@@ -42,6 +43,6 @@ namespace Voice
 
 		SpeechBrokerAPI::ISpeechBroker* _speechbroker{ nullptr };
 		std::string       _id;
-		std::atomic_bool  _listening{ true };
+		std::atomic_bool  _listening{ false };
 	};
 }
