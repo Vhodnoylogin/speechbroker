@@ -21,8 +21,10 @@
 | `Ask`    | игра задаёт вопрос модели | запрос-ответ |
 | `State`  | реестр состояния мира | публикация и опрос |
 
-Первый срез реализует только `Listen` и `State` в объёме ядра. Остальное добавляется,
-не трогая написанное.
+Ядро обрабатывает `Listen` и `State`. Запросы `Speak` и `Ask` мост передаёт
+адаптерам с соответствующей возможностью. Игровой Voice Adapter распознаёт речь.
+Для диалога со Skyrim Autotest есть отдельный [голосовой модуль Audiolab](development/tools/audiolab/docs/voice-worker.md).
+Он распознаёт русскую речь и озвучивает ответы утилиты вне игры.
 
 ## Два деления, и они не совпадают
 
@@ -163,6 +165,8 @@ cd ../model-whisper-ru && tools\deploy.ps1 -Apply
 | Whisper RU | [development/model-whisper-ru/](development/model-whisper-ru/README.ru.md) |
 | Demo Subscriber | [development/subscribers/demo/](development/subscribers/demo/README.ru.md) |
 | Audiolab | [development/tools/audiolab/](development/tools/audiolab/README.ru.md) |
+| Диалог со Skyrim Autotest | [Установка, проверка на WAV и протокол v1](development/tools/audiolab/docs/voice-worker.md) |
+| Проверки Speech Broker в Skyrim Autotest | [Тестовый адаптер](development/bridge/src/test/autotest/README.md) |
 
 Истории прежних отдельных репозиториев компонентов и исходной ветки `Skyrim-Mods/speechbroker` сохранены в Git. Двоичные плагины и записи звука хранятся через Git LFS (`git lfs install` перед клонированием). Веса моделей, внешние библиотеки, результаты сборки и ключи остаются вне Git; порядок подготовки описан в модулях.
 

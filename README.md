@@ -22,8 +22,10 @@ one that is built:
 | `Ask`    | the game puts a question to a model | request and answer |
 | `State`  | the register of the state of the world | publishing and polling |
 
-The first cut implements only `Listen` and `State`, to the extent of the core. The rest is added
-without touching what is written.
+The core handles `Listen` and `State`. The bridge routes `Speak` and `Ask` to
+adapters that offer those capabilities. The bundled game Voice Adapter handles
+recognition. Skyrim Autotest uses a separate [Audiolab voice worker](development/tools/audiolab/docs/voice-worker.md)
+for Russian speech recognition and spoken replies outside the game.
 
 ## Two divisions, and they do not coincide
 
@@ -170,6 +172,8 @@ The [graph snapshot](architecture/graph/graph-snapshot.json) is preserved unchan
 | Whisper RU | [development/model-whisper-ru/](development/model-whisper-ru/README.md) |
 | Demo Subscriber | [development/subscribers/demo/](development/subscribers/demo/README.md) |
 | Audiolab | [development/tools/audiolab/](development/tools/audiolab/README.md) |
+| Skyrim Autotest dialogue | [Local voice setup, file tests and v1 protocol](development/tools/audiolab/docs/voice-worker.md) |
+| Speech Broker checks in Skyrim Autotest | [Private test adapter](development/bridge/src/test/autotest/README.md) |
 
 The histories of the former component repositories and the original `Skyrim-Mods/speechbroker` branch are retained in Git. Binary plugins and audio recordings use Git LFS (`git lfs install` before cloning). External model weights, runtime libraries, build output and credentials stay outside Git; follow the module recipes.
 
