@@ -58,6 +58,11 @@ namespace WhisperRu::Wire
 			auto bytes = a_value.size();
 			if (bytes > kMaxStringBytes - 1) {
 				bytes = kMaxStringBytes - 1;
+				// If the first omitted byte continues a UTF-8 character, omit
+				// its leading byte too. A complete character at the limit stays.
+				while (bytes && (static_cast<unsigned char>(a_value[bytes]) & 0xC0u) == 0x80u) {
+					--bytes;
+				}
 			}
 			PutU32(a_out, static_cast<std::uint32_t>(bytes));
 			a_out.insert(a_out.end(), a_value.begin(), a_value.begin() + static_cast<std::ptrdiff_t>(bytes));
@@ -273,7 +278,7 @@ namespace WhisperRu::Wire
 		// small end of the same argument the contract settles at length. The
 		// shim and its child ship in one archive, so there is no compatibility
 		// to keep here and a mismatch means somebody put the wrong exe in.
-		return a_out.version == kVersion && a_out.bodyBytes <= kMaxBodyBytes;
+		return a_out.version == kVersion && a_out.reserved == 0 && a_out.bodyBytes <= kMaxBodyBytes;
 	}
 
 	bool DecodeHello(const std::uint8_t* a_body, std::size_t a_count, Hello& a_out)

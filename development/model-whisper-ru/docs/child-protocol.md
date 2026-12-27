@@ -90,9 +90,9 @@ than reused, because a number that once meant something else is worse than a gap
 ### A string, everywhere it appears
 
 `u32 byteCount`, then exactly that many bytes of **UTF-8 with no terminator**. `byteCount` is below
-4096 — the same ceiling the contract puts on its own strings, so that a string which crossed this
-wire can be handed to the adapter unmeasured. A longer string is **truncated by the sender**, never
-refused: losing text beats losing the answer that carried it.
+4096. The sender keeps the longest complete UTF-8 prefix that fits in 4095 bytes.
+For example, if only one byte remains and the next letter is Cyrillic, the sender drops
+the entire letter. The next field starts immediately after the retained bytes.
 
 ### `Hello` (1), child → shim
 
@@ -291,6 +291,31 @@ policy change. The contract forbids the policy change inside the game's process 
 pays for it is somebody else's; in the child there is nobody else to hurt, but a dependency found by
 a search is one nobody can name afterwards — and "which cudnn did it actually load" is the question
 this design exists to be able to answer.
+
+## Checking the wire offline
+
+Configure `child/` with `BUILD_TESTING=ON` and run CTest on its build
+directory. The `whisper-wire` test uses the shared native codec. It checks
+the 4095-byte UTF-8 boundary, truncated frames, wrong magic, versions,
+reserved fields and oversized bodies. No runtime library or model is needed.
+
+Run `python -IB tests/test_protocol.py` from the model directory to check
+the probe itself. Temporary Python peers simulate a stalled reader, a
+partial header and a partial body. The probe bounds both directions of
+an exchange, reaps its own child on timeout and rejects invalid UTF-8.
+
+For a real CPU check, use a compatible whisper.cpp runtime and local
+weights. The paths below are variables in a PowerShell session.
+
+```powershell
+python -IB -X utf8 tests/protocol-check.py --take door-closed `
+    --child $child --library $whisperDll --weights $weights
+```
+
+The probe sends frames directly to its own test process. It does not
+open an audio endpoint. A decoder can produce a spurious phrase on a
+silence probe. The [native integration check](../../adapter-voice/tests/README.md)
+verifies that the adapter never publishes the probe as a command.
 
 ## Writing another child
 

@@ -22,13 +22,14 @@
 # script is true on any machine that has the module.
 import argparse
 import array
+from contextlib import contextmanager, suppress
 import io
 import json
 import os
 import struct
 import subprocess
 import sys
-import time
+import threading
 import wave
 
 MAGIC = 0x43564253          # the bytes S B V C
@@ -54,7 +55,9 @@ def put_string(text):
 def take_string(body, at):
     (count,) = struct.unpack_from('<I', body, at)
     at += 4
-    return body[at:at + count].decode('utf-8', 'replace'), at + count
+    if count >= 4096 or count > len(body) - at:
+        raise AssertionError('invalid string length %d' % count)
+    return body[at:at + count].decode('utf-8'), at + count
 
 
 def read_exactly(pipe, count):
@@ -98,6 +101,8 @@ def parse_log(body):
     (level,) = struct.unpack_from('<i', body, 0)
     key, at = take_string(body, 4)
     (count,) = struct.unpack_from('<i', body, at)
+    if not 0 <= count <= 16:
+        raise AssertionError('invalid log argument count %d' % count)
     at += 4
     args = []
     for _ in range(count):
@@ -109,6 +114,8 @@ def parse_log(body):
 def parse_reply(body):
     utterance, = struct.unpack_from('<q', body, 0)
     serial, status, latency, lost, fragments = struct.unpack_from('<iiiIi', body, 8)
+    if not 0 <= fragments <= 4096:
+        raise AssertionError('invalid fragment count %d' % fragments)
     at = 28
     pieces = []
     for _ in range(fragments):
@@ -168,23 +175,57 @@ def start_child(place, parent_pid=None, model_id='whisper-ru'):
     return subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
 
-def wait_for_reply(child, logs, seconds=120):
-    """Drain whatever arrives until the one Reply. Log frames may come at any
-    moment, including while no request is outstanding - that is the whole reason
-    the shim reads on a thread of its own."""
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        got = read_frame(child.stdout)
-        if got is None:
-            raise AssertionError('the pipe closed before the reply came')
-        kind, body = got
-        if kind == LOG:
-            logs.append(parse_log(body))
-            continue
-        if kind == REPLY:
-            return parse_reply(body)
-        raise AssertionError('a frame of type %d arrived where a Reply was due' % kind)
-    raise AssertionError('no reply inside %d seconds' % seconds)
+@contextmanager
+def owned(child):
+    """Reap every test process even on protocol errors or interrupted tests."""
+    try:
+        yield child
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=10)
+        for pipe in (child.stdin, child.stdout):
+            if pipe is not None:
+                with suppress(BrokenPipeError):
+                    pipe.close()
+
+
+def exchange(child, expected, logs, outgoing=b'', seconds=120):
+    """Bound both directions, including a partial frame or a child that never reads."""
+    expired = threading.Event()
+
+    def abort():
+        if child.poll() is None:
+            expired.set()
+            child.kill()
+
+    # A time check around read_frame cannot interrupt a blocking pipe read.
+    # Closing this test child's end releases a blocked read or write on Windows.
+    timer = threading.Timer(seconds, abort)
+    timer.start()
+    try:
+        if outgoing:
+            child.stdin.write(outgoing)
+            child.stdin.flush()
+        if expected is None:
+            return
+        while True:
+            got = read_frame(child.stdout)
+            if got is None:
+                raise AssertionError('the pipe closed before frame %d' % expected)
+            kind, body = got
+            if kind == LOG:
+                logs.append(parse_log(body))
+                continue
+            if kind != expected:
+                raise AssertionError('frame %d arrived while waiting for %d' % (kind, expected))
+            return body
+    finally:
+        timer.cancel()
+        timer.join()
+        if expired.is_set():
+            child.wait(timeout=10)
+            raise AssertionError('pipe exchange timed out after %g seconds' % seconds) from None
 
 
 def read_wav(path):
@@ -207,12 +248,10 @@ def silence(seconds=1.0):
 
 def ended(child, seconds):
     """Wait for the child to leave. Returns its exit code, or None if it stayed."""
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        if child.poll() is not None:
-            return child.returncode
-        time.sleep(0.1)
-    return None
+    try:
+        return child.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return None
 
 
 # --- the cases --------------------------------------------------------------
@@ -264,17 +303,15 @@ def main():
     samples = read_wav(take)
     logs = []
 
-    # One child serves the cases that leave the conversation usable.
-    child = start_child(place)
+    with owned(start_child(place)) as child:
+        conversation(run, child, logs, samples)
+    check_endings(run, place, logs)
+    return summarize(run, logs)
 
+
+def conversation(run, child, logs, samples):
     def hello():
-        kind, body = read_frame(child.stdout)
-        while kind == LOG:
-            logs.append(parse_log(body))
-            kind, body = read_frame(child.stdout)
-        if kind != HELLO:
-            raise AssertionError('the first frame is type %d and not Hello' % kind)
-        said = parse_hello(body)
+        said = parse_hello(exchange(child, HELLO, logs))
         if said['protocol'] != VERSION:
             raise AssertionError('Hello says protocol %d' % said['protocol'])
         if said['modelId'] != 'whisper-ru':
@@ -290,16 +327,14 @@ def main():
     def vocabulary():
         words = ['закрой дверь', 'что вокруг', 'проверка связи']
         body = struct.pack('<i', len(words)) + b''.join(put_string(w) for w in words)
-        child.stdin.write(frame(VOCABULARY, body))
-        child.stdin.flush()
+        exchange(child, None, logs, frame(VOCABULARY, body))
         return '%d phrases sent, no answer is owed' % len(words)
 
     run.case('vocabulary', vocabulary)
 
     def speech():
-        child.stdin.write(frame(REQUEST, request_body(11, 1, 1, True, samples)))
-        child.stdin.flush()
-        reply = wait_for_reply(child, logs)
+        request = frame(REQUEST, request_body(11, 1, 1, True, samples))
+        reply = parse_reply(exchange(child, REPLY, logs, request))
         if reply['utteranceId'] != 11:
             raise AssertionError('reply carries utteranceId %d' % reply['utteranceId'])
         if reply['serial'] != 1:
@@ -340,9 +375,8 @@ def main():
     run.case('fragment shape', shape)
 
     def quiet():
-        child.stdin.write(frame(REQUEST, request_body(12, 2, 1, True, silence(1.0))))
-        child.stdin.flush()
-        reply = wait_for_reply(child, logs)
+        request = frame(REQUEST, request_body(12, 2, 1, True, silence(1.0)))
+        reply = parse_reply(exchange(child, REPLY, logs, request))
         if reply['utteranceId'] != 12:
             raise AssertionError('reply carries utteranceId %d' % reply['utteranceId'])
         if reply['status'] != STATUS_OK:
@@ -359,10 +393,9 @@ def main():
     run.case('one second of silence', quiet)
 
     def cancel():
-        child.stdin.write(frame(REQUEST, request_body(13, 3, 1, True, samples)))
-        child.stdin.write(frame(CANCEL, struct.pack('<q', 13)))
-        child.stdin.flush()
-        reply = wait_for_reply(child, logs)
+        request = frame(REQUEST, request_body(13, 3, 1, True, samples))
+        request += frame(CANCEL, struct.pack('<q', 13))
+        reply = parse_reply(exchange(child, REPLY, logs, request))
         if reply['utteranceId'] != 13:
             raise AssertionError('reply carries utteranceId %d' % reply['utteranceId'])
         if reply['status'] not in (STATUS_OK, STATUS_CANCELLED):
@@ -372,8 +405,7 @@ def main():
     run.case('cancel is advisory', cancel)
 
     def farewell():
-        child.stdin.write(frame(BYE))
-        child.stdin.flush()
+        exchange(child, None, logs, frame(BYE))
         code = ended(child, 20)
         if code is None:
             child.kill()
@@ -384,13 +416,12 @@ def main():
 
     run.case('bye', farewell)
 
+
+def check_endings(run, place, logs):
     # Each ending needs a child of its own: the conversation is over afterwards.
     def closed_stdin():
-        one = start_child(place)
-        try:
-            kind, body = read_frame(one.stdout)
-            while kind == LOG:
-                kind, body = read_frame(one.stdout)
+        with owned(start_child(place)) as one:
+            exchange(one, HELLO, logs)
             one.stdin.close()
             code = ended(one, 20)
             if code is None:
@@ -398,59 +429,42 @@ def main():
             if code != 0:
                 raise AssertionError('exit code %d after a closed stdin' % code)
             return 'left with 0'
-        finally:
-            if one.poll() is None:
-                one.kill()
 
     run.case('closed stdin', closed_stdin)
 
-    def rubbish():
-        one = start_child(place)
-        try:
-            kind, body = read_frame(one.stdout)
-            while kind == LOG:
-                kind, body = read_frame(one.stdout)
-            # A header whose magic is wrong ENDS the conversation: the next bytes
-            # would be read as somebody's length, and there is no resynchronising
-            # from a frame nobody can identify.
-            one.stdin.write(struct.pack('<IHHII', 0xDEADBEEF, VERSION, REQUEST, 0, 0))
-            one.stdin.flush()
+    def invalid_header(magic, reserved):
+        with owned(start_child(place)) as one:
+            exchange(one, HELLO, logs)
+            exchange(one, None, logs, struct.pack('<IHHII', magic, VERSION, REQUEST, 0, reserved))
             code = ended(one, 20)
             if code is None:
                 raise AssertionError('the child stayed after an unidentifiable frame')
             if code != 2:
                 raise AssertionError('exit code %d, and the protocol says 2' % code)
             return 'left with 2, as the protocol says'
-        finally:
-            if one.poll() is None:
-                one.kill()
 
-    run.case('unidentifiable frame', rubbish)
+    run.case('unidentifiable frame', lambda: invalid_header(0xDEADBEEF, 0))
+    run.case('nonzero reserved', lambda: invalid_header(MAGIC, 1))
 
     def orphan():
         # A parent that exists and can be ended. The child opens it and waits on
         # it: this is the belt to the Job Object's braces, and it is the half that
         # can be checked without the game.
-        parent = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])
-        one = start_child(place, parent_pid=parent.pid)
-        try:
-            kind, body = read_frame(one.stdout)
-            while kind == LOG:
-                kind, body = read_frame(one.stdout)
+        line = [sys.executable, '-IB', '-c', 'import sys; sys.stdin.buffer.read()']
+        with owned(subprocess.Popen(line, stdin=subprocess.PIPE)) as parent, \
+                owned(start_child(place, parent_pid=parent.pid)) as one:
+            exchange(one, HELLO, logs)
             parent.kill()
             parent.wait(timeout=20)
             code = ended(one, 30)
             if code is None:
                 raise AssertionError('the child outlived the parent it was told to watch')
             return 'left with %d when the parent went away' % code
-        finally:
-            if one.poll() is None:
-                one.kill()
-            if parent.poll() is None:
-                parent.kill()
 
     run.case('the parent goes away', orphan)
 
+
+def summarize(run, logs):
     print()
     if logs:
         print('log frames the child sent (keys, never rendered text):')

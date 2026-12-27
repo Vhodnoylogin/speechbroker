@@ -57,3 +57,16 @@ if(MSVC)
 endif()
 
 set_target_properties(SpeechBrokerWhisperChild PROPERTIES OUTPUT_NAME "SpeechBrokerWhisperChild")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(whisper-wire
+        ../tests/wire.cpp
+        ../src/core/Wire.cpp
+    )
+    target_include_directories(whisper-wire PRIVATE ../src/core)
+    if(MSVC)
+        target_compile_options(whisper-wire PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME whisper-wire COMMAND whisper-wire)
+endif()
