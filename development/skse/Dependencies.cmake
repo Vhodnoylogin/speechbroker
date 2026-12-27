@@ -3,11 +3,17 @@ include(FetchContent)
 set(SPEECHBROKER_COMMONLIB_DIR "$ENV{SPEECHBROKER_COMMONLIB_DIR}" CACHE PATH "CommonLibSSE-NG 9.1.0 checkout with OpenVR")
 set(SPEECHBROKER_COMMONLIB_LIBRARY "" CACHE FILEPATH "Optional matching Release CommonLibSSE.lib")
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# A local SDK may already export the header-only target. An explicit
+# FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON still takes precedence.
 FetchContent_Declare(nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG v3.11.3
-    GIT_SHALLOW TRUE)
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS 3.11.3 CONFIG)
 FetchContent_MakeAvailable(nlohmann_json)
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    message(FATAL_ERROR "Provide nlohmann_json 3.11.3 or later in CMAKE_PREFIX_PATH or set FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON")
+endif()
 
 if(SPEECHBROKER_COMMONLIB_DIR)
     set(sdk "${SPEECHBROKER_COMMONLIB_DIR}")

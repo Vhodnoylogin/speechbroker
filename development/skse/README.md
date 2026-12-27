@@ -30,8 +30,38 @@ The optional CMake argument
 `"-DSPEECHBROKER_COMMONLIB_LIBRARY:FILEPATH=$releaseLibrary"` selects a
 prebuilt Release `CommonLibSSE.lib` from the **same** checkout. Match the
 MSVC toolset, runtime library, dependencies and SE/AE/VR multi-target flags.
-Leave it unset to build the SDK from source. For disconnected builds point
-`FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON` at nlohmann/json 3.11.3.
+Leave it unset to build the SDK from source. CMake looks for the installed
+`nlohmann_json` package (3.11.3 or compatible) before fetching 3.11.3.
+An explicit `FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON` still selects a source
+tree. The installed 3.12.0 package also works for disconnected builds.
+
+### Disconnected Ninja build
+
+Use an x64 Visual Studio developer shell. For the shared Skyrim workspace
+set `$sdk` to its `Tools/CLAW/sdk` directory. Its `commonlib` directory
+contains the sources and OpenVR. Its `prefix` contains the dependency
+packages, including nlohmann/json. Choose a fresh output directory on
+the work drive and run from the component directory.
+
+```powershell
+chcp.com 65001
+cmake -S . -B $out -G Ninja -DCMAKE_BUILD_TYPE=Release `
+    "-DSPEECHBROKER_COMMONLIB_DIR:PATH=$sdk/commonlib" `
+    "-DCMAKE_PREFIX_PATH:PATH=$sdk/prefix" -DCOMMONLIB_ENABLE_IPO=OFF `
+    -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+if ($LASTEXITCODE) { throw 'Configuration failed' }
+cmake --build $out --parallel 4
+if ($LASTEXITCODE) { throw 'Build failed' }
+ninja -C $out -t deps | Select-String 'LocStrings.h|Wire.h'
+```
+
+Set the console code page **before configuring** and keep it for the build.
+On a Russian MSVC installation we observed a misdecoded
+`msvc_deps_prefix` in `CMakeFiles/rules.ninja`. Ninja reported zero
+dependencies for objects with local includes and reused old code after
+a change to `LocStrings.h`. A fresh UTF-8 configuration recorded the
+header dependencies. A full rebuild alone fixes only the current binaries.
+The independent child needs the same code page but no SDK settings.
 
 Without the SDK path the legacy configuration still fetches CommonLibSSE-NG
 3.7.0 for older installations. **Do not deploy those DLLs to SE 1.7.104.**
