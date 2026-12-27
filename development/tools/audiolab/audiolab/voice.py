@@ -178,6 +178,10 @@ def transcript(key, answer, pcm, offset=0):
         if not text:
             continue
         if (not text.isprintable() or type(fragment.start_ms) is not int or type(fragment.end_ms) is not int
+                or type(fragment.ends_sentence) is not bool
+                or type(fragment.median_gap_ms) is not int or fragment.median_gap_ms < 0
+                or type(fragment.last_word_prob) not in (int, float)
+                or not (fragment.last_word_prob == -1 or 0 <= fragment.last_word_prob <= 1)
                 or not all(type(value) in (int, float) and 0 <= value <= 1
                            for value in (fragment.score, fragment.no_speech_prob))):
             raise VoiceError("model_error", "Invalid recognition segment")

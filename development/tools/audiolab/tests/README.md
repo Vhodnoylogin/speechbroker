@@ -96,3 +96,16 @@ its successful writer. The temporary directory contained only those 40
 files before cleanup. Unit tests also simulate a failed write after 160
 frames, a short write, a flush error, a competing writer and expiration
 during output. The caller receives no success for any of these cases.
+
+## Word alignment, 2026-12-27 UTC
+
+Across the same 45 inputs Small emitted 46 segments with 143 timed words
+and Turbo emitted 46 with 147. In both cases joining the timed words
+reproduced each segment's text. Turbo gave two individual words zero
+duration within longer phrases. The checks validate the duration of each
+delivered phrase and allow those individual word estimates.
+
+The missing negation, zero word probability and missing word timestamps
+are simulated decoder cases. Neither model produced them on this set.
+In the zero-probability test the completeness estimate for
+“Да.” falls from 0.8 to 0.4. With no probability it stays at 0.8.

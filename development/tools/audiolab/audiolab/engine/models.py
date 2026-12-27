@@ -141,6 +141,10 @@ class WhisperAdapter(ModelAdapter):
         """
         words = list(getattr(seg, "words", None) or [])
         text = seg.text.strip()
+        # An alignment missing a word such as “не” can reverse the
+        # instruction. Reject the whole answer if the two readings differ.
+        if words and "".join(w.word for w in words).split() != text.split():
+            raise ValueError("Word timings do not cover the recognized text")
         if not text:
             return []
 
@@ -154,16 +158,18 @@ class WhisperAdapter(ModelAdapter):
             # proportionally to the length of the piece: there is nowhere to
             # take anything more accurate from.
             pieces = _sentences(text)
-            if len(pieces) <= 1:
-                return [Fragment(int(seg.start * 1000), int(seg.end * 1000), text,
-                                 ends_sentence=text[-1] in TERMINAL,
-                                 words=len(text.split()), **common)]
-            out, at = [], seg.start
-            span = (seg.end - seg.start) / max(1, len(text))
+            # Splitters discard whitespace between sentences. Weight the
+            # retained text and round cumulative boundaries so that the
+            # final fragment still reaches the original segment end.
+            total = sum(map(len, pieces))
+            start = int(seg.start * 1000)
+            span = int(seg.end * 1000) - start
+            out, at, used = [], start, 0
             for piece in pieces:
-                end = at + span * len(piece)
-                out.append(Fragment(int(at * 1000), int(end * 1000), piece.strip(),
-                                    ends_sentence=piece.strip()[-1] in TERMINAL,
+                used += len(piece)
+                end = start + span * used // total
+                out.append(Fragment(at, end, piece,
+                                    ends_sentence=piece[-1] in TERMINAL,
                                     words=len(piece.split()), **common))
                 at = end
             return out
@@ -182,6 +188,7 @@ class WhisperAdapter(ModelAdapter):
 
 def _from_words(bucket, ends: bool, common: dict) -> Fragment:
     text = "".join(w.word for w in bucket).strip()
+    confidence = getattr(bucket[-1], "probability", None)
     gaps = [int((b.start - a.end) * 1000) for a, b in zip(bucket, bucket[1:])]
     gaps = [g for g in gaps if g >= 0]
     return Fragment(
@@ -189,7 +196,7 @@ def _from_words(bucket, ends: bool, common: dict) -> Fragment:
         end_ms=int(bucket[-1].end * 1000),
         text=text,
         ends_sentence=ends,
-        last_word_prob=float(getattr(bucket[-1], "probability", -1.0) or -1.0),
+        last_word_prob=-1.0 if confidence is None else float(confidence),
         median_gap_ms=int(sorted(gaps)[len(gaps) // 2]) if gaps else 0,
         words=len(bucket),
         **common)

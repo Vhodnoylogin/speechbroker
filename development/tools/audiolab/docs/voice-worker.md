@@ -254,6 +254,13 @@ local background at the cut. This heuristic can miss a quiet onset or reject
 a new noise burst. Blank trailing fragments do not enter the completeness
 estimate. A malformed model segment fails the whole request.
 
+Timed words must reproduce the decoder's segment text after normalizing
+whitespace. A mismatch such as a missing negation returns `model_error`
+without delivering earlier fragments. Without word timings the worker
+divides the original segment duration among sentences by text length.
+Zero confidence in the last word lowers the completeness estimate. If the
+model supplied no confidence, the worker omits that factor.
+
 Handle `no_speech` and `incomplete` as requests for another turn.
 Other codes are `invalid_request`, `unavailable`, `busy`, `timeout`,
 `device_error`, `model_error` and `internal_error`. Keep transcripts

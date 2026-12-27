@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import wave
@@ -366,9 +367,61 @@ class Audio(unittest.TestCase):
         self.assertEqual((result["text"], result["endMs"]), ("Нет.", 650))
         self.assertIs(judge.call_args.args[0], message)
 
+    def test_zero_word_confidence_differs_from_no_measurement(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        self.call("synthesize", **self.synthesis)
+        adapter = self.provider.recognizer = WhisperAdapter("test", {}, self.root)
+        adapter.model = Mock()
+        for probability, expected in ((None, .8), (0., .4), (.5, .6), (1., .8)):
+            with self.subTest(probability=probability):
+                word = SimpleNamespace(word=" Да.", start=.05, end=.6, probability=probability)
+                segment = SimpleNamespace(text=" Да.", words=[word], avg_logprob=-.1)
+                adapter.model.transcribe.return_value = [segment], None
+                with patch("audiolab.engine.prosody.terminal_fall", return_value=None):
+                    result = self.call("transcribe", wav=str(self.wav))["result"]
+                self.assertEqual(result["completeness"], expected)
+
+    def test_untimed_sentences_cover_the_entire_segment(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        adapter = WhisperAdapter("test", {}, self.root)
+        segment = SimpleNamespace(text=" Да.    Нет! Уходи.", words=[], start=.5, end=3.5, avg_logprob=-.1)
+        parts = adapter._split(segment)
+        self.assertEqual([part.text for part in parts], ["Да.", "Нет!", "Уходи."])
+        self.assertEqual((parts[0].start_ms, parts[-1].end_ms), (500, 3500))
+        self.assertTrue(all(a.end_ms == b.start_ms for a, b in zip(parts, parts[1:])))
+        self.assertTrue(all(part.end_ms > part.start_ms and part.last_word_prob == -1 for part in parts))
+
+    def test_inconsistent_word_timings_cannot_remove_or_insert_negation(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        self.call("synthesize", **self.synthesis)
+        adapter = self.provider.recognizer = WhisperAdapter("test", {}, self.root)
+        adapter.model = Mock()
+        head = SimpleNamespace(text="Стой.", words=[], start=.05, end=.20, avg_logprob=-.1)
+        for text, timed in (("Не трогай.", "Трогай."), ("Трогай.", "Не трогай."), ("", "Трогай.")):
+            with self.subTest(text=text):
+                word = SimpleNamespace(word=timed, start=.25, end=.65, probability=1.)
+                tail = SimpleNamespace(text=text, words=[word], avg_logprob=-.1)
+                adapter.model.transcribe.return_value = [head, tail], None
+                reply = self.call("transcribe", wav=str(self.wav))
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["error"]["code"], "model_error")
+                self.assertNotIn("result", reply)
+                self.assertNotIn("Стой", str(reply))
+        head.words = [SimpleNamespace(word=" Стой.", start=.05, end=.20)]
+        adapter.model.transcribe.return_value = [head], None
+        self.assertEqual(self.call("transcribe", wav=str(self.wav))["result"]["text"], "Стой.")
+
     def test_model_error_never_leaks_a_partial_command(self):
         self.call("synthesize", **self.synthesis)
         for fragment in (Fragment(350, 670, "дверь", score=float("nan")),
+                         Fragment(350, 670, "дверь", last_word_prob=float("nan")),
+                         Fragment(350, 670, "дверь", last_word_prob=1.1),
+                         Fragment(350, 670, "дверь", last_word_prob=-.2),
+                         Fragment(350, 670, "дверь", median_gap_ms=-10),
+                         Fragment(350, 670, "дверь", ends_sentence="false"),
                          Fragment(350, 670, "дверь", no_speech_prob=1.1),
                          Fragment(350, 670, "дверь", score=-0.1),
                          Fragment(350.5, 670, "дверь"),
