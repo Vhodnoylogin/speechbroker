@@ -185,6 +185,8 @@ namespace Voice::Models
 				if (Weighted(guess, a_standings) > Weighted(seen, a_standings)) {
 					seen.text = std::move(guess.text);
 					seen.score = guess.score;
+					seen.raw = guess.raw;
+					seen.latencyMs = guess.latencyMs;
 					seen.voters.insert(seen.voters.begin(), guess.model);  // the winner first
 					seen.model = std::move(guess.model);
 				} else {
@@ -425,6 +427,7 @@ namespace Voice::Models
 				guess.score = _standings->Of(reading.modelId).Normalize(match->score);
 				guess.raw = match->score;
 				guess.model = reading.modelId;
+				guess.latencyMs = reading.latencyMs;
 				guess.agreed = 1;
 				guess.voters.push_back(reading.modelId);
 				bucket.push_back(std::move(guess));

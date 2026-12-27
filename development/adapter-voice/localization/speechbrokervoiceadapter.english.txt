@@ -101,7 +101,7 @@ $SPEECHBROKERVOICE_LOG_AUDIO_RESERVED	capture: another speech session owns audio
 $SPEECHBROKERVOICE_LOG_CAPTURE_CRASHED	capture: the pump thread fell over and the microphone is no longer being read
 $SPEECHBROKERVOICE_LOG_CAPTURE_STOPPED	capture: stopped
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_NOT_SET	capture: the source is set to 'file' and no file is named in the settings
-$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OUTSIDE	capture: the wav '{0}' leaves the folder the adapter works from - I will not read it
+$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OUTSIDE	Invalid recording path '{0}'. Use a WAV inside the adapter directory.
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_MISSING	capture: no wav at '{0}'
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_BROKEN	capture: '{0}' is not a wav this build can read - the {1} block is missing or cut short
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_UNSUPPORTED	capture: '{0}' holds {1} bits of format {2} over {3} channels, which this build cannot convert
@@ -109,6 +109,6 @@ $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_EMPTY	capture: '{0}' has no sound in it
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OPENED	capture: '{0}' stands in for the microphone - {1} Hz, {2} channels, {3} ms of sound, block {4} ms, paced {5}
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_END	capture: '{0}' is spent - {1} samples fed
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_LOOP	capture: '{0}' starts again
-$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN	settings: ears.capture.source is '{0}', which is neither 'device' nor 'file' - the microphone is taken
+$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN	Invalid ears.capture.source '{0}'. Select 'device' or 'file'. Capture is disabled.
 $SPEECHBROKERVOICE_LOG_SETTINGS_PAUSE_FACTOR	settings: ears.completeness.pauseFactor is {0:.2f} - below one the rule that forgives a hurried pause can never fire, and at or below nothing every pause reads as the end of a sentence
 $SPEECHBROKERVOICE_LOG_HOST_BROADCAST	the table for model mods is broadcast - whoever was listening may register now

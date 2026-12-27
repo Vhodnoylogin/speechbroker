@@ -12,64 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # written for vcpkg and break when fmt and spdlog arrive from FetchContent.
 set(CMAKE_SKIP_INSTALL_RULES ON)
 
-# ---------------------------------------------------------------- dependencies
-# CommonLibSSE-NG looks for fmt and spdlog through find_package, so we slip them
-# in with FetchContent and OVERRIDE_FIND_PACKAGE. vcpkg is not needed for this.
-include(FetchContent)
-
-set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    fmt
-    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG 11.0.2
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "" FORCE)
-set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG v1.15.0
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
-    GIT_SHALLOW TRUE
-)
-
-# rapidcsv is wanted by CommonLibSSE-NG itself: it reads the address library out
-# of a CSV, and that is exactly the path by which VR is supported. We take only
-# the header: src/ has no CMakeLists of its own, so the rapidcsv project is not
-# configured.
-FetchContent_Declare(
-    rapidcsv
-    GIT_REPOSITORY https://github.com/d99kris/rapidcsv.git
-    GIT_TAG v8.99
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR src
-)
-
-FetchContent_MakeAvailable(fmt spdlog nlohmann_json rapidcsv)
-
-set(RAPIDCSV_INCLUDE_DIRS "${rapidcsv_SOURCE_DIR}/src" CACHE PATH "" FORCE)
-
-# We do not need the tests of the library itself - they would drag in Catch2.
-set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-
-message(STATUS "Fetching CommonLibSSE-NG (the first time this takes a while)...")
-FetchContent_Declare(
-    CommonLibSSE
-    GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
-    GIT_TAG v3.7.0
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(CommonLibSSE)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../skse/Dependencies.cmake")
 
 # ------------------------------------------------------- the reference settings
 # The single source of truth is config/speechbroker.default.json. It goes into the
@@ -162,6 +105,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
+    NOMINMAX
     PLUGIN_NAME="${PROJECT_NAME}"
     PLUGIN_AUTHOR="Vhodnoylogin"
     PLUGIN_VERSION="${PROJECT_VERSION}"

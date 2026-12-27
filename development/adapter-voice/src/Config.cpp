@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <utility>
 
 namespace Voice
 {
@@ -64,26 +65,27 @@ namespace Voice
 			a_out.reopen.delayMs = reopen.value("delayMs", a_out.reopen.delayMs);
 		}
 
-		void ReadCapture(const nlohmann::json& a_doc, CaptureSettings& a_out)
+		bool ReadCapture(const nlohmann::json& a_doc, CaptureSettings& a_out)
 		{
-			const auto source = a_doc.value("source", std::string{});
+			const auto file = a_doc.value("file", std::string{});
+			// Preserve the legacy device default for settings without a WAV.
+			// An ambiguous or mistyped replay must never open a live endpoint.
+			const auto source = a_doc.value("source", std::string{ file.empty() ? "device" : "" });
 			if (source == "file") {
 				a_out.source = Source::File;
-			} else if (!source.empty() && source != "device") {
-				// A word this build does not know is not obeyed and is not passed
-				// over either: the microphone is taken and the player is told which
-				// of the two words they meant to write.
-				Loc::Warn("$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN", source);
+			} else if (source != "device") {
+				Loc::Error("$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN", source);
+				return false;
 			}
 
 			// The wav is pinned to the folder of the adapter HERE, because the
 			// capture cannot do it: audio/ may not include this file and therefore
 			// does not know where that folder is.
 			const std::filesystem::path home{ kHome };
-			const auto                  file = a_doc.value("file", std::string{});
 			a_out.file = ResolveInside(file, home);
-			if (!file.empty() && a_out.file.empty()) {
+			if (source == "file" && (a_out.file.empty() || file.find('\0') != std::string::npos)) {
 				Loc::Error("$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OUTSIDE", file);
+				return false;
 			}
 
 			a_out.filePaced = a_doc.value("filePaced", a_out.filePaced);
@@ -94,6 +96,7 @@ namespace Voice
 			if (a_doc.contains("device")) {
 				ReadDevice(a_doc["device"], a_out.device);
 			}
+			return true;
 		}
 
 		void ReadVad(const nlohmann::json& a_doc, VadSettings& a_out)
@@ -156,10 +159,10 @@ namespace Voice
 			a_out.middleMaxWords = a_doc.value("middleMaxWords", a_out.middleMaxWords);
 		}
 
-		void ReadEars(const nlohmann::json& a_doc, EarsSettings& a_out)
+		bool ReadEars(const nlohmann::json& a_doc, EarsSettings& a_out)
 		{
-			if (a_doc.contains("capture")) {
-				ReadCapture(a_doc["capture"], a_out.capture);
+			if (a_doc.contains("capture") && !ReadCapture(a_doc["capture"], a_out.capture)) {
+				return false;
 			}
 			if (a_doc.contains("vad")) {
 				ReadVad(a_doc["vad"], a_out.vad);
@@ -180,6 +183,7 @@ namespace Voice
 				ReadSegments(a_doc["segments"], a_out.segments);
 			}
 			a_out.consumerPollMs = a_doc.value("consumerPollMs", a_out.consumerPollMs);
+			return true;
 		}
 
 		// -------------------------------------------------------------- the models
@@ -281,7 +285,7 @@ namespace Voice
 		}
 
 		nlohmann::json doc;
-		auto&          self = Mutable();
+		Config         self;
 		try {
 			std::ifstream stream(kConfigPath);
 			stream >> doc;
@@ -293,8 +297,8 @@ namespace Voice
 			self.language = doc.value("language", self.language);
 			self.idMapLimit = doc.value("idMapLimit", self.idMapLimit);
 
-			if (doc.contains("ears")) {
-				ReadEars(doc["ears"], self.ears);
+			if (doc.contains("ears") && !ReadEars(doc["ears"], self.ears)) {
+				return false;
 			}
 			if (doc.contains("models")) {
 				ReadHost(doc["models"], self.models);
@@ -321,6 +325,7 @@ namespace Voice
 		// silently, which is the worst of the two failures this module knows.
 		self.models.workers = std::max(1, self.models.workers);
 
+		Mutable() = std::move(self);
 		return true;
 	}
 }

@@ -56,61 +56,7 @@ if(NOT EXISTS "${WHISPERRU_CONTRACT}/speechbroker-voice-model.h")
 endif()
 message(STATUS "Speech Broker voice-model contract: ${WHISPERRU_CONTRACT}")
 
-# ---------------------------------------------------------------- dependencies
-# CommonLibSSE-NG looks for fmt and spdlog through find_package, so we slip them
-# in with FetchContent and OVERRIDE_FIND_PACKAGE. vcpkg is not needed for this.
-# The versions are the adapter's, deliberately: two SKSE plugins of one mod that
-# disagree about spdlog is a class of bug nobody should have to diagnose twice.
-include(FetchContent)
-
-set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    fmt
-    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG 11.0.2
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "" FORCE)
-set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG v1.15.0
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
-    GIT_SHALLOW TRUE
-)
-
-# rapidcsv is wanted by CommonLibSSE-NG itself: it reads the address library out
-# of a CSV, and that is exactly the path by which VR is supported.
-FetchContent_Declare(
-    rapidcsv
-    GIT_REPOSITORY https://github.com/d99kris/rapidcsv.git
-    GIT_TAG v8.99
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR src
-)
-
-FetchContent_MakeAvailable(fmt spdlog nlohmann_json rapidcsv)
-set(RAPIDCSV_INCLUDE_DIRS "${rapidcsv_SOURCE_DIR}/src" CACHE PATH "" FORCE)
-
-set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-message(STATUS "Fetching CommonLibSSE-NG (the first time this takes a while)...")
-FetchContent_Declare(
-    CommonLibSSE
-    GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
-    GIT_TAG v3.7.0
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(CommonLibSSE)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../skse/Dependencies.cmake")
 
 # ------------------------------------------------------------------ our plugin
 # Gathered rather than listed, and CONFIGURE_DEPENDS is what makes that honest: a

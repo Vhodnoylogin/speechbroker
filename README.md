@@ -139,6 +139,8 @@ The contract of a model mod is its own, and it is published by the adapter:
 
 ## The order of building
 
+For SE 1.7.104 set up [CommonLibSSE-NG 9.1.0](development/skse/README.md) for all three DLLs before configuring them. The legacy build cannot read Address Library V5.
+
 The bridge comes **first**, always: until its SDK appears in `mods\`, the rest will not build.
 
 ```

@@ -230,6 +230,7 @@ CTranslate2, то есть то, что читает faster-whisper. Её бол
    cd model-whisper-ru && cmake -B build -S . && cmake --build build --config Release
    ```
 
+   Для SE 1.7.104 настройте прослойку с [общим SDK](../skse/README.md).
    Обе цели собираются при `/W4 /WX`.
 4. **Проверить до игры** — это стоит секунды и экономит шлем:
 
@@ -237,7 +238,6 @@ CTranslate2, то есть то, что читает faster-whisper. Её бол
    child\build\Release\SpeechBrokerWhisperChild.exe --weights weights\whisper-ru-turbo ^
        --library child\runtime\whisper.dll --device cpu --language ru --beam-size 5 ^
        --wav ..\tools\audiolab\takes\fireball-ru.wav
-       --wav ..	oolsudiolab	akesireball-ru.wav
    ```
 
    Должен напечатать один кусок и сказанные слова. Если откажет — в отказе назван файл, которого не

@@ -74,6 +74,12 @@ texts are merged and their agreement counted.
 
 ## What crosses to the bridge
 
+`GetEngineId` and `GetLatencyMs` describe the same winning model answer.
+Latency runs from that model's `Submit` to `Complete`. It excludes the
+microphone pause, the time other models needed and Papyrus delivery.
+If two models agree on the text, both the raw score and the latency
+follow the model whose reading won.
+
 A finished slice: the text, the alternatives the disagreement produced, how sure we are the sentence
 **ended**, and the numbers of the pieces this one swallowed. The bridge holds an unfinished phrase
 back - but only if it was told, and only the side that heard the pause can tell it.
@@ -87,8 +93,12 @@ cannot produce takes the work away from an adapter that can.
 
 ## The settings
 
-`speechbroker-voice.json`, beside the mod. Three blocks, and the built-in defaults are the shipping
-behaviour, so a key that is missing is not a mistake.
+`speechbroker-voice.json` lives in the adapter folder. Omitted settings usually use the
+shipping defaults. Set `ears.capture.source` to `device` for live input. For replay, set
+it to `file` and set `ears.capture.file` to a WAV path relative to that folder.
+An unknown or empty source, a nonempty file name without a source, or a missing or
+out-of-bounds replay path stops startup before the microphone can open. Older settings
+that omit both source and file still select the device.
 
 | Block | What it tunes |
 |---|---|
@@ -128,6 +138,9 @@ Wait for the conversation to finish, then pause and resume. WAV replay uses no
 physical endpoint.
 
 ## Building
+
+For SE 1.7.104 set the [shared SDK paths](../skse/README.md) first.
+For offline and recording-only checks see [the native tests](tests/README.md).
 
 ```
 cmake -B build -S .

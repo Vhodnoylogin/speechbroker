@@ -30,6 +30,14 @@ namespace Voice
 			return _firstTurn > 0 && turn >= _firstTurn;
 		}
 
+		// Final shutdown from an owner that can wait. A bridge callback
+		// still uses the nonblocking Request(false) path.
+		void End()
+		{
+			Request(false);
+			_worker = std::jthread{};  // request stop and join, including source.Stop()
+		}
+
 		// Called once, after model registration. Source outlives this object.
 		template <class Source>
 		void Attach(Source& source)

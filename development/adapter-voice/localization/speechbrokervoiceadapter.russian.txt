@@ -96,7 +96,7 @@ $SPEECHBROKERVOICE_LOG_AUDIO_RESERVED	захват: звуковое устро�
 $SPEECHBROKERVOICE_LOG_CAPTURE_CRASHED	захват: поток накачки упал, и микрофон больше не читается
 $SPEECHBROKERVOICE_LOG_CAPTURE_STOPPED	захват: остановлен
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_NOT_SET	захват: источником выбран 'file', а файл в настройках не назван
-$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OUTSIDE	захват: wav '{0}' выходит за рабочую папку адаптера - читать не буду
+$SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OUTSIDE	Неверный путь к записи «{0}». Укажите WAV в каталоге адаптера.
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_MISSING	захват: по пути '{0}' wav нет
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_BROKEN	захват: '{0}' - не тот wav, который эта сборка умеет читать: блок {1} отсутствует или обрезан
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_UNSUPPORTED	захват: в '{0}' лежит {1} бит формата {2} по {3} каналам, и эта сборка такое не преобразует
@@ -104,6 +104,6 @@ $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_EMPTY	захват: в '{0}' нет звук
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_OPENED	захват: вместо микрофона '{0}' - {1} Гц, каналов {2}, звука {3} мс, блок {4} мс, с темпом {5}
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_END	захват: '{0}' исчерпан - подано {1} отсчётов
 $SPEECHBROKERVOICE_LOG_CAPTURE_FILE_LOOP	захват: '{0}' начинается заново
-$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN	настройки: ears.capture.source задан как '{0}', а это не 'device' и не 'file' - берётся микрофон
+$SPEECHBROKERVOICE_LOG_SETTINGS_SOURCE_UNKNOWN	Недопустимое значение ears.capture.source «{0}». Выберите «device» или «file». Захват отключён.
 $SPEECHBROKERVOICE_LOG_SETTINGS_PAUSE_FACTOR	настройки: ears.completeness.pauseFactor равен {0:.2f} - меньше единицы правило о торопливой паузе не сработает никогда, а при нуле и ниже любая пауза читается как конец фразы
 $SPEECHBROKERVOICE_LOG_HOST_BROADCAST	таблица для модов-моделей разослана - кто слушал, может зарегистрироваться

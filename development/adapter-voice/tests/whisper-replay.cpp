@@ -1,0 +1,173 @@
+// Exercise the two native cores and the real CPU child, without SKSE or devices.
+#include "Loc.h"
+#include "ModelShim.h"
+#include "models/ModelHost.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace
+{
+	using namespace std::chrono_literals;
+	using Clock = std::chrono::steady_clock;
+	namespace fs = std::filesystem;
+	SpeechBrokerVoiceHandle handle{};
+
+	std::int32_t SPEECHBROKERVOICE_CALL Register(const SpeechBrokerVoiceModelInfo* info,
+		const SpeechBrokerVoiceModel* model, SpeechBrokerVoiceSession* session)
+	{
+		const auto result = Voice::Models::Host::Table()->Register(info, model, session);
+		handle = session->handle;
+		return result;
+	}
+
+	struct Session
+	{
+		Voice::Models::Host& host;
+		~Session()
+		{
+			host.SetListening(false);
+			host.Unregister(handle);
+			host.JoinWorkers();
+		}
+	};
+
+	struct Results
+	{
+		std::mutex lock;
+		std::vector<Voice::Models::Slice> slices;
+	};
+}
+
+int main(int argc, char** argv)
+{
+	const bool two = argc == 8 && std::string_view(argv[7]) == "--twice";
+	if (argc != 7 && !two) {
+		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice]\n", stderr);
+		return 2;
+	}
+	const std::size_t expected = two ? 2 : 1;
+	const auto root = fs::canonical(argv[1]);
+	const auto relative = [&](const fs::path& path) {
+		const auto rel = fs::canonical(path).lexically_relative(root);
+		if (rel.empty() || *rel.begin() == "..") {
+			throw std::runtime_error("Use files inside the selected test root");
+		}
+		return rel.string();
+	};
+	WhisperRu::ModelSettings model;
+	model.id = "whisper-ru-small";
+	model.name = "Whisper small, Russian";
+	model.declaredClass = "fast";
+	model.budgetMs = std::stoi(argv[6]);
+	if (model.budgetMs < 1 || model.budgetMs > 30000) {
+		return 2;
+	}
+	model.source = root / "whisper-ru-small.json";
+	model.child.exec = relative(argv[2]);
+	model.child.library = relative(argv[3]);
+	model.weightsRelative = relative(argv[4]);
+	model.child.device = "cpu";
+	model.child.threads = 4;
+	model.requireSums = true;
+
+	Voice::Loc::Load({}, "english");
+	Voice::EarsSettings ears;
+	ears.capture.source = Voice::Source::File;
+	const auto wav = fs::canonical(argv[5]).lexically_relative(fs::current_path());
+	if (wav.empty() || *wav.begin() == ".." || !fs::is_regular_file(wav)) {
+		std::fputs("Place the test WAV under the working directory\n", stderr);
+		return 2;
+	}
+	ears.capture.file = wav.string();
+	ears.capture.fileLoop = false;
+	ears.capture.filePaced = true;
+	ears.capture.device.allowDefault = false;
+	auto results = std::make_shared<Results>();
+	auto& host = Voice::Models::Host::Get();
+	host.Configure({}, ears, [results](const Voice::Models::Slice& piece) {
+		const std::lock_guard lock(results->lock);
+		results->slices.push_back(piece);
+	});
+	static auto table = *Voice::Models::Host::Table();
+	table.Register = Register;
+	auto* shim = new WhisperRu::ModelShim(model);  // model callbacks have process lifetime
+	if (!shim->Register(&table) || !handle || !host.Begin()) {
+		return 3;
+	}
+	const Session session{ host };
+	const auto start = Clock::now();
+	for (;;) {
+		const auto reports = host.Report();
+		if (reports.size() == 1 && reports.front().silenceProbes == 1) {
+			break;
+		}
+		if (Clock::now() - start > 45s) {
+			std::fputs("Model did not complete startup and probe\n", stderr);
+			return 4;
+		}
+		std::this_thread::sleep_for(20ms);
+	}
+
+	host.SetVocabulary({ "закрой дверь", "проверка связи", "что вокруг" });
+	{
+		const std::lock_guard lock(results->lock);
+		if (!results->slices.empty() || host.Report().front().calls != 0) {
+			std::fputs("Startup silence entered the speech path\n", stderr);
+			return 7;
+		}
+	}
+	host.SetListening(true);
+	// game_check.py writes mono PCM16 at 16 kHz with a 44-byte WAV header.
+	// Permit long pre-rolls and wait for both the statistics and the actual
+	// publication. They are updated at different stages of assembly.
+	const auto bytes = fs::file_size(wav);
+	const auto duration = std::chrono::seconds(bytes / 32000);
+	const auto until = Clock::now() + duration + 30s;
+	while (Clock::now() < until) {
+		const auto report = host.Report().front();
+		if (report.failures || report.timeouts || report.dropped) {
+			break;
+		}
+		if (report.calls >= 2 * expected && host.Listening()->Numbers().captured * 2 + 44 >= bytes) {
+			const std::lock_guard lock(results->lock);
+			if (results->slices.size() >= expected) {
+				break;
+			}
+		}
+		std::this_thread::sleep_for(20ms);
+	}
+	const auto capture = host.Listening()->Numbers();
+	const auto report = host.Report().front();
+	const std::lock_guard lock(results->lock);
+	std::printf("calls=%llu timeouts=%llu dropped=%llu p50=%d p90=%d probeText=%llu pieces=%zu\n",
+		report.calls, report.timeouts, report.dropped, report.latencyP50, report.latencyP90,
+		report.silenceInventions, results->slices.size());
+	if (report.calls != 2 * expected || report.failures || report.timeouts || report.dropped ||
+		capture.turns != expected || capture.lost || capture.passes != 2 * expected ||
+		capture.captured * 2 + 44 != bytes || results->slices.size() != expected) {
+		return 1;
+	}
+	std::int32_t previous = 0;
+	for (const auto& slice : results->slices) {
+		if (slice.id <= previous || slice.refines || !slice.supersedes.empty() || slice.hypotheses.empty()) {
+			return 5;
+		}
+		previous = slice.id;
+		const auto& best = slice.hypotheses.front();
+		std::printf("piece=%d refines=%d model=%s latencyMs=%d score=%.3f complete=%.3f text=%s\n",
+			slice.id, slice.refines, best.model.c_str(), best.latencyMs, best.score, slice.complete, best.text.c_str());
+		if (best.latencyMs <= 0 || best.model != model.id || best.Key() != "закрой дверь") {
+			return 6;
+		}
+	}
+	return 0;
+}

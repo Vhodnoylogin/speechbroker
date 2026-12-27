@@ -50,6 +50,7 @@ namespace Voice::Models
 		float        raw{ 0.0f };
 
 		std::string  model;           // whose guess won this slot after the fold
+		std::int32_t latencyMs{ 0 };  // Submit to Complete for this model and pass
 		std::int32_t agreed{ 1 };     // how many models said the same thing
 
 		// WHO SAID IT, and not only how many. The winner first, then every other

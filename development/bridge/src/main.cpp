@@ -8,6 +8,7 @@
 
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
+#include "../../skse/PluginVersion.h"
 
 #include <algorithm>
 #include <cctype>
@@ -155,7 +156,7 @@ namespace
 	}
 }
 
-extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::QueryInterface* a_skse, SKSE::PluginInfo* a_info)
+extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const SKSE::QueryInterface* a_skse, SKSE::PluginInfo* a_info)
 {
 	a_info->infoVersion = SKSE::PluginInfo::kVersion;
 	a_info->name = PLUGIN_NAME;
@@ -164,21 +165,9 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::Query
 	return !a_skse->IsEditor();
 }
 
-extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
-	SKSE::PluginVersionData v;
-	v.PluginVersion(REL::Version{ 0, 1, 0 });
-	v.PluginName(PLUGIN_NAME);
-	v.AuthorName(PLUGIN_AUTHOR);
-	// The address library plus the modern struct layout: this pair is what makes
-	// SKSE accept the plugin for newer builds of the game as well. VR does not
-	// read this data at all - there SKSEPlugin_Query above does the work.
-	v.UsesAddressLibrary(true);
-	v.UsesStructsPost629(true);
-	v.CompatibleVersions({ SKSE::RUNTIME_SSE_LATEST });
-	return v;
-}();
+extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = SpeechBrokerBuild::Version();
 
-extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
+extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 

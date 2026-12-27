@@ -24,60 +24,7 @@ if(NOT EXISTS "${SPEECHBROKER_SDK}/speechbroker-adapter.h")
 endif()
 message(STATUS "Speech Broker contract: ${SPEECHBROKER_SDK}")
 
-# ---------------------------------------------------------------- dependencies
-# CommonLibSSE-NG looks for fmt and spdlog through find_package, so we slip them
-# in with FetchContent and OVERRIDE_FIND_PACKAGE. vcpkg is not needed for this.
-include(FetchContent)
-
-set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    fmt
-    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG 11.0.2
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "" FORCE)
-set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG v1.15.0
-    GIT_SHALLOW TRUE
-    OVERRIDE_FIND_PACKAGE
-)
-
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
-    GIT_SHALLOW TRUE
-)
-
-# rapidcsv is wanted by CommonLibSSE-NG itself: it reads the address library out
-# of a CSV, and that is exactly the path by which VR is supported. We take only
-# the header.
-FetchContent_Declare(
-    rapidcsv
-    GIT_REPOSITORY https://github.com/d99kris/rapidcsv.git
-    GIT_TAG v8.99
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR src
-)
-
-FetchContent_MakeAvailable(fmt spdlog nlohmann_json rapidcsv)
-set(RAPIDCSV_INCLUDE_DIRS "${rapidcsv_SOURCE_DIR}/src" CACHE PATH "" FORCE)
-
-set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-message(STATUS "Fetching CommonLibSSE-NG (the first time this takes a while)...")
-FetchContent_Declare(
-    CommonLibSSE
-    GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
-    GIT_TAG v3.7.0
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(CommonLibSSE)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../skse/Dependencies.cmake")
 
 # ---------------------------------------------------------------- our plugin
 # The sources are gathered rather than listed, and CONFIGURE_DEPENDS is what makes
@@ -139,18 +86,61 @@ if(BUILD_TESTING)
     add_test(NAME voice-capture-control COMMAND voice-capture-control)
     set_tests_properties(voice-capture-control PROPERTIES TIMEOUT 15)
 
+    add_executable(voice-config-source tests/config-source.cpp src/Config.cpp src/Loc.cpp)
+    target_include_directories(voice-config-source PRIVATE src "${SPEECHBROKER_SDK}")
+    target_link_libraries(voice-config-source PRIVATE spdlog::spdlog nlohmann_json::nlohmann_json)
+    if(MSVC)
+        target_compile_options(voice-config-source PRIVATE /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8 /wd4324)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/config-test")
+    add_test(NAME voice-config-source COMMAND voice-config-source)
+    set_tests_properties(voice-config-source PROPERTIES TIMEOUT 10
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/config-test")
+
     # Exercise the same file pump, ring and segmentation used by the DLL.
     file(GLOB VOICE_CAPTURE_SOURCES CONFIGURE_DEPENDS src/audio/*.cpp src/turn/*.cpp)
-    add_executable(voice-file-check tests/file-replay.cpp src/Loc.cpp ${VOICE_CAPTURE_SOURCES})
-    target_include_directories(voice-file-check PRIVATE src "${SPEECHBROKER_SDK}")
-    target_link_libraries(voice-file-check PRIVATE spdlog::spdlog ole32 avrt)
+    file(GLOB VOICE_MODEL_SOURCES CONFIGURE_DEPENDS src/models/*.cpp)
+    add_library(voice-test-host STATIC src/Loc.cpp ${VOICE_CAPTURE_SOURCES} ${VOICE_MODEL_SOURCES})
+    target_include_directories(voice-test-host PUBLIC src "${SPEECHBROKER_SDK}")
+    target_link_libraries(voice-test-host PUBLIC spdlog::spdlog nlohmann_json::nlohmann_json ole32 avrt)
     if(MSVC)
-        target_compile_options(voice-file-check PRIVATE /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8 /wd4324)
+        target_compile_options(voice-test-host PUBLIC /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8 /wd4324)
+    endif()
+    add_executable(voice-host-exit tests/host-exit.cpp)
+    target_link_libraries(voice-host-exit PRIVATE voice-test-host)
+    add_test(NAME voice-host-exit COMMAND voice-host-exit)
+    set_tests_properties(voice-host-exit PROPERTIES TIMEOUT 10)
+
+    add_executable(voice-arbiter-winner tests/arbiter-winner.cpp)
+    target_link_libraries(voice-arbiter-winner PRIVATE voice-test-host)
+    add_test(NAME voice-arbiter-winner COMMAND voice-arbiter-winner)
+    add_executable(voice-answer-validation tests/answer-validation.cpp)
+    target_link_libraries(voice-answer-validation PRIVATE voice-test-host)
+    add_test(NAME voice-answer-validation COMMAND voice-answer-validation)
+    add_executable(voice-scheduler tests/scheduler.cpp)
+    target_link_libraries(voice-scheduler PRIVATE voice-test-host)
+    add_test(NAME voice-scheduler COMMAND voice-scheduler)
+    set_tests_properties(voice-scheduler PROPERTIES TIMEOUT 10)
+
+    add_executable(voice-file-check tests/file-replay.cpp)
+    target_link_libraries(voice-file-check PRIVATE voice-test-host)
+
+    # Only the explicit integration test links both cores. Neither plugin
+    # acquires a source dependency on the other.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../model-whisper-ru/src/core/ModelShim.cpp")
+        file(GLOB WHISPER_TEST_SOURCES CONFIGURE_DEPENDS ../model-whisper-ru/src/core/*.cpp)
+        add_executable(voice-whisper-replay EXCLUDE_FROM_ALL tests/whisper-replay.cpp ${WHISPER_TEST_SOURCES})
+        target_include_directories(voice-whisper-replay PRIVATE contract ../model-whisper-ru/src/core)
+        target_link_libraries(voice-whisper-replay PRIVATE voice-test-host bcrypt)
     endif()
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME voice-file-replay COMMAND "${Python3_EXECUTABLE}" -IB
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>")
-        set_tests_properties(voice-file-replay PROPERTIES TIMEOUT 20)
+        add_test(NAME voice-file-silence COMMAND "${Python3_EXECUTABLE}" -IB
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>" --silence)
+        add_test(NAME voice-file-two-turns COMMAND "${Python3_EXECUTABLE}" -IB
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>" --twice)
+        set_tests_properties(voice-file-replay voice-file-silence voice-file-two-turns PROPERTIES TIMEOUT 20)
     endif()
 endif()

@@ -119,7 +119,9 @@ are erased only on `Unregister` or at the end of the session.
 two things: mark the collector closed and post to a worker. Folding, snapping, judging, reconciling
 and handing to the bridge all run on the worker. The scheduler runs a task in its own single thread,
 so anything heavy there delays every other armed deadline and manufactures the out-of-order closes
-that the serial guard then has to catch.
+that the serial guard then has to catch. Inserting an earlier deadline
+interrupts the current wait. The new deadline takes priority even if the
+original pass still has several seconds left.
 
 **The serial guard lives at close, under the turn's own lock.** Compare the collector's serial with
 the turn's last-reconciled serial: behind, and the collector is abandoned whole with every answer
@@ -133,16 +135,20 @@ multiple of 8, at least the version-1 size) → `abiVersion >= 1` → `reserved0
 non-empty `id` → duplicate `id` (first wins) → NULL `Start`, `Stop` or `Submit` → `provides` parse →
 `kind` against the player's policy. **Write nothing into the session on any status but `OK`.**
 
-**An answer is validated in this order:** `structBytes` → `abiVersion` → status in
-{`OK`, `CANCELLED`, `FAILED`} → `fragmentCount` within `[0, MAX_FRAGMENTS]` → `fragments` non-NULL
-when the count is above zero → `fragmentStride` **exactly** the size of a fragment at the model's
-declared version → and only then index. Then per fragment: `startMs <= endMs`, non-decreasing,
-non-overlapping; clamp out-of-range times and log once rather than refusing a whole reading.
+**Complete** checks the answer size, ABI version, status and nonnegative latency.
+The fragment count must be in `[0, MAX_FRAGMENTS]`. For a nonempty array,
+the pointer must be non-NULL and the stride must match the negotiated ABI
+before the first access. Fragments must be ordered, non-overlapping and
+have `startMs <= endMs`. Invalid probabilities or completion indicators
+reject the entire answer, including NaN and infinity. The documented
+`-1` values for unknown indicators remain valid. Times outside the buffer
+are clamped and logged once. The winning reading supplies both the raw
+score and submit-to-completion latency when multiple models agree.
 
 **One `strnlen` helper for every string copied out of a model struct** — `id`, `name`, `language`,
 `provides`, every fragment's text, the failure text, the log key and every argument. Never `strlen`,
-never `strcpy`. Truncate at the contract's maximum and log the truncation once per model, not once
-per string.
+never `strcpy`. Keep complete UTF-8 characters within 4095 bytes, leaving one
+byte for the terminator. Report truncation once per model.
 
 **Log writes the id, then the key verbatim, then the arguments in order, tab separated.** Substitute
 nothing. Drop a call whose argument count is out of range or that carries a NULL element, with one
@@ -178,12 +184,18 @@ would *raise* a busy model's weight.
 After that, leave the handle draining forever and abandon the model. `Complete`, `Ready` and `Log`
 on a draining, dead or unknown handle read one atomic and return at once.
 
-**Teardown is not promised as a join.** SKSE sends no shutdown message and a plugin dies with the
-process; joining under the loader lock is a documented deadlock, and a third-party `Stop` is free to
-take its whole startup budget. What must genuinely not survive the game is a **child process**, and
-that is held by a Job Object with kill-on-close plus a parent-pid argument, not by a join. If an
-orderly stop is wanted, hook a real in-game event, run it on a worker with a hard cap, and never on
-the game thread and never from a destructor.
+**Process shutdown.** SKSE sends no final shutdown message. The host and its
+callbacks have process lifetime. Destruction of a joinable thread would
+terminate the game, and waiting for another DLL under the loader lock can
+deadlock. The child process is held by a Job Object with kill-on-close and
+also watches the parent PID.
+
+The standalone replay can stop explicitly on its own main thread. It
+withdraws listening, unregisters its model and calls `Host::JoinWorkers`.
+Capture finishes before the scheduler stops and the assembly workers drain.
+This keeps the log and translation table alive through the final message
+from `Ears::Stop`. Never run that blocking sequence on the game thread or
+from a plugin callback.
 
 ## The handshake and the table
 

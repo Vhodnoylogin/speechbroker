@@ -69,6 +69,10 @@ namespace
 			control.Request(true);
 			Check(source.started.try_acquire_for(2s), "last activation");
 			source.release.release();
+			control.End();
+			Check(source.stopped.try_acquire(), "final stop ran after the owner returned");
+			Check(!control.CanPublish(3), "publication during shutdown");
+			control.End();
 		}
 		Check(source.starts == 3 && source.stops == 3, "unbalanced device lifetime");
 	}
@@ -92,6 +96,20 @@ int main(int argc, char** argv)
 	// Interoperability probe. Never opens any actual audio device.
 	if (argc == 2 && std::string_view(argv[1]) == "--probe-lease") {
 		return Voice::AudioLease{} ? 0 : 3;
+	}
+	if (argc == 2 && std::string_view(argv[1]) == "--hold-lease") {
+		// The test parent keeps its pipe open only during the competing
+		// request. EOF also releases the lease if the parent disappears.
+		if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE) {
+			return 2;
+		}
+		Voice::AudioLease lease;
+		if (!lease) {
+			return 3;
+		}
+		std::puts("ready");
+		std::fflush(stdout);
+		return std::getc(stdin) == EOF ? 0 : 2;
 	}
 	Reserve();
 	Switching();

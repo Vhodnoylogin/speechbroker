@@ -230,6 +230,7 @@ which is what faster-whisper reads. Its big file is also called `model.bin`, it 
    cd model-whisper-ru && cmake -B build -S . && cmake --build build --config Release
    ```
 
+   For SE 1.7.104 configure the shim with the [shared SDK](../skse/README.md).
    Both targets are built at `/W4 /WX`.
 4. **Check it before the game**, which costs a second and saves a headset:
 
@@ -237,7 +238,6 @@ which is what faster-whisper reads. Its big file is also called `model.bin`, it 
    child\build\Release\SpeechBrokerWhisperChild.exe --weights weights\whisper-ru-turbo ^
        --library child\runtime\whisper.dll --device cpu --language ru --beam-size 5 ^
        --wav ..\tools\audiolab\takes\fireball-ru.wav
-       --wav ..	oolsudiolab	akesireball-ru.wav
    ```
 
    It should print one piece and the words that were spoken. If it refuses, the refusal names the

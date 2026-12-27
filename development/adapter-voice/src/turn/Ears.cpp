@@ -247,6 +247,7 @@ namespace Voice
 				// warm-up runs first, because the first packets of a stream are
 				// digital silence (turn/Gate.h, VadSettings::warmUpMs).
 				e._gate.Reset();
+				e._levels.store({}, std::memory_order_relaxed);
 				e._pacer.Reset();
 				e._silenceRun = 0;
 				e._sincePass = 0;
@@ -551,6 +552,7 @@ namespace Voice
 				}
 				if (!wasReady) {
 					wasReady = true;
+					e._levels.store({ e._gate.Floor(), e._gate.Trigger() }, std::memory_order_relaxed);
 					Loc::Info("$SPEECHBROKERVOICE_LOG_EARS_FLOOR", e._gate.Floor(), e._gate.Trigger());
 				}
 
@@ -656,6 +658,7 @@ namespace Voice
 		_silenceRun = 0;
 		_sincePass = 0;
 		_gate.Reset();
+		_levels.store({}, std::memory_order_relaxed);
 		_pacer.Reset();
 
 		// NEVER FROM THE THREAD OF THE GAME: this walks the endpoints and may sit
@@ -733,12 +736,9 @@ namespace Voice
 		out.passesTooQuiet = _tooQuiet.load(std::memory_order_relaxed);
 		out.opens = static_cast<std::uint32_t>(_capture.Opens());
 
-		// The floor and the trigger are written once per device, by the consumer,
-		// and read here for a report. They are plain floats rather than atomics
-		// because the header says so; the worst a reader can see is the pair from
-		// either side of one Gate::Reset, and nothing decides anything on them.
-		out.floor = _gate.Floor();
-		out.trigger = _gate.Trigger();
+		const auto levels = _levels.load(std::memory_order_relaxed);
+		out.floor = levels.floor;
+		out.trigger = levels.trigger;
 		return out;
 	}
 

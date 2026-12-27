@@ -246,6 +246,15 @@ namespace Voice
 		SampleIndex _silenceRun{ 0 };
 		SampleIndex _sincePass{ 0 };
 
+		// Publish both readings together. Reporting never reads Gate while
+		// the consumer is measuring the floor or changing capture epochs.
+		struct Levels
+		{
+			float floor;
+			float trigger;
+		};
+		std::atomic<Levels> _levels{ Levels{} };
+
 		// Read from any thread through Numbers(); written only by the consumer.
 		std::atomic<std::uint64_t> _captured{ 0 };
 		std::atomic<std::uint64_t> _lost{ 0 };

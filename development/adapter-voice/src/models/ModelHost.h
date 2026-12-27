@@ -196,6 +196,10 @@ namespace Voice::Models
 		bool Begin();
 		void SetListening(bool active) { _capture.Request(active); }
 
+		// Standalone owners only, after unregistering their models and before
+		// process teardown. Never call from a callback or the DLL loader lock.
+		void JoinWorkers();
+
 		// --- the handshake ----------------------------------------------------
 
 		// The table. A function-local static, process lifetime, never replaced.

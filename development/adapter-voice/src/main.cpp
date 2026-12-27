@@ -25,6 +25,7 @@
 
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
+#include "../../skse/PluginVersion.h"
 
 #include "speechbroker-adapter.h"
 
@@ -147,7 +148,7 @@ namespace
 		// The margin over the second hypothesis, and 0 when there is no second one:
 		// one model agreeing with itself is not a margin.
 		in.margin = altScore.empty() ? 0.0f : best.score - altScore.front();
-		in.latencyMs = 0;
+		in.latencyMs = best.latencyMs;
 		in.durationMs = static_cast<std::int32_t>(a_slice.DurationMs());
 
 		// EVERY SLICE IS FINAL AS THE BRIDGE COUNTS IT. What used to be an interim
@@ -383,7 +384,7 @@ namespace
 	}
 }
 
-extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::QueryInterface* a_skse, SKSE::PluginInfo* a_info)
+extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const SKSE::QueryInterface* a_skse, SKSE::PluginInfo* a_info)
 {
 	a_info->infoVersion = SKSE::PluginInfo::kVersion;
 	a_info->name = PLUGIN_NAME;
@@ -391,18 +392,9 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::Query
 	return !a_skse->IsEditor();
 }
 
-extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
-	SKSE::PluginVersionData v;
-	v.PluginVersion(REL::Version{ 0, 1, 0 });
-	v.PluginName(PLUGIN_NAME);
-	v.AuthorName(PLUGIN_AUTHOR);
-	v.UsesAddressLibrary(true);
-	v.UsesStructsPost629(true);
-	v.CompatibleVersions({ SKSE::RUNTIME_SSE_LATEST });
-	return v;
-}();
+extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = SpeechBrokerBuild::Version();
 
-extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
+extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 	InitLog();

@@ -829,11 +829,15 @@ struct SpeechBrokerVoiceFragment
  *     SPEECHBROKERVOICE_ANSWER_BYTES_V1, or does not cover through failed;
  *   - abiVersion is outside [1, the version settled at Register];
  *   - status is not one of OK, CANCELLED, FAILED (0 is REFUSED, not success);
+ *   - latencyMs is negative;
  *   - fragmentCount < 0, or above SPEECHBROKERVOICE_MAX_FRAGMENTS;
  *   - fragmentCount > 0 and fragments is NULL;
  *   - fragmentCount > 0 and fragmentStride is not exactly right (see
  *     fragmentStride);
- *   - a fragment with startMs > endMs, or fragments out of order, or overlapping.
+ *   - a fragment with startMs > endMs, or fragments out of order, or overlapping;
+ *   - a score outside [0, 1], or lastWordProb or noSpeechProb outside [0, 1]
+ *     except for the documented -1 sentinel. NaN and infinity are invalid;
+ *   - endsSentence outside {-1, 0, 1}, medianGapMs or words below -1.
  * The count and the stride are checked BEFORE `fragments` is dereferenced even
  * once.
  * ------------------------------------------------------------------------- */

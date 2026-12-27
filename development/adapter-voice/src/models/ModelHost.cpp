@@ -58,9 +58,16 @@ namespace Voice::Models
 				return out;
 			}
 
-			const std::size_t n = ::strnlen(a_from, SPEECHBROKERVOICE_MAX_STRING_BYTES);
-			out.text.assign(a_from, n);
+			std::size_t n = ::strnlen(a_from, SPEECHBROKERVOICE_MAX_STRING_BYTES);
 			out.truncated = n == SPEECHBROKERVOICE_MAX_STRING_BYTES;
+			if (out.truncated) {
+				// Leave room for the NUL and keep only complete UTF-8 characters.
+				--n;
+				while (n && (static_cast<unsigned char>(a_from[n]) & 0xC0u) == 0x80u) {
+					--n;
+				}
+			}
+			out.text.assign(a_from, n);
 			return out;
 		}
 
@@ -368,8 +375,12 @@ namespace Voice::Models
 						} else {
 							// The longest this thread ever waits is to the nearest
 							// armed deadline, which is what makes End bounded.
-							_wake.wait_until(lock, _armed.begin()->first, [this] {
-								return _stopping.load(std::memory_order_acquire);
+							const auto next = _armed.begin()->first;
+							_wake.wait_until(lock, next, [this, next] {
+								// Arm can insert a shorter deadline while this wait
+								// is in progress. Re-evaluate the front in that case.
+								return _stopping.load(std::memory_order_acquire) ||
+								       _armed.begin()->first < next;
 							});
 						}
 
@@ -409,7 +420,10 @@ namespace Voice::Models
 
 	void Scheduler::End() noexcept
 	{
-		_stopping.store(true, std::memory_order_release);
+		{
+			std::lock_guard lock(_lock);
+			_stopping.store(true, std::memory_order_release);
+		}
 		_wake.notify_all();
 		if (_thread.joinable()) {
 			// Bounded, and that is the difference between this thread and a
@@ -425,10 +439,13 @@ namespace Voice::Models
 
 	Host& Host::Get()
 	{
-		// ONE PER PROCESS, and a function-local static so that it is built on first
-		// use rather than in whatever order the loader felt like.
-		static Host host;
-		return host;
+		// The public callback table and its workers live until process exit.
+		// SKSE supplies no final callback that can quiesce every model. Destroying
+		// joinable workers during DLL teardown calls terminate, and waiting for
+		// foreign callbacks under the loader lock can deadlock. Keep one owner
+		// alive for the full process lifetime, like the registered model shims.
+		static Host* const host = new Host;
+		return *host;
 	}
 
 	const SpeechBrokerVoiceHost* Host::Table() noexcept
@@ -584,6 +601,24 @@ namespace Voice::Models
 		Loc::Info("$SPEECHBROKERVOICE_LOG_HOST_UP", registered.size(), workers,
 			_ears->MaxRequestSamples());
 		return true;
+	}
+
+	void Host::JoinWorkers()
+	{
+		// Stop producers before asking the pool to drain its remaining work.
+		// Ears::Stop still needs the logger and localization table to be live.
+		_capture.End();
+		_scheduler.End();
+		{
+			std::lock_guard lock(_work);
+			_stopping.store(true, std::memory_order_release);
+		}
+		_workWake.notify_all();
+		for (auto& worker : _workers) {
+			if (worker.joinable()) {
+				worker.join();
+			}
+		}
 	}
 
 	// --- the registry --------------------------------------------------------
@@ -884,6 +919,9 @@ namespace Voice::Models
 			// clothes of an uninitialised field.
 			return malformed("answer.status");
 		}
+		if (a_answer->latencyMs < 0) {
+			return malformed("answer.latencyMs");
+		}
 		if (a_answer->fragmentCount < 0 || a_answer->fragmentCount > SPEECHBROKERVOICE_MAX_FRAGMENTS) {
 			return malformed("answer.fragmentCount");
 		}
@@ -908,6 +946,9 @@ namespace Voice::Models
 
 		// The order and the bounds are part of the contract, because the adapter
 		// matches by TIME and has no defined behaviour on a tangle.
+		// Invalid values must not reach the model's score distribution or
+		// the word-timing lane. Closed-interval checks also reject NaN.
+		const auto probability = [](float value) { return value >= 0.0f && value <= 1.0f; };
 		std::int32_t previousEnd = 0;
 		for (std::size_t i = 0; i < count; ++i) {
 			const auto* piece = fragmentAt(i);
@@ -916,6 +957,21 @@ namespace Voice::Models
 			}
 			if (i > 0 && piece->startMs < previousEnd) {
 				return malformed("fragment.order");
+			}
+			if (!probability(piece->score)) {
+				return malformed("fragment.score");
+			}
+			if (piece->lastWordProb != -1.0f && !probability(piece->lastWordProb)) {
+				return malformed("fragment.lastWordProb");
+			}
+			if (piece->noSpeechProb != -1.0f && !probability(piece->noSpeechProb)) {
+				return malformed("fragment.noSpeechProb");
+			}
+			if (piece->endsSentence < -1 || piece->endsSentence > 1) {
+				return malformed("fragment.endsSentence");
+			}
+			if (piece->medianGapMs < -1 || piece->words < -1) {
+				return malformed(piece->medianGapMs < -1 ? "fragment.medianGapMs" : "fragment.words");
 			}
 			previousEnd = piece->endMs;
 		}
