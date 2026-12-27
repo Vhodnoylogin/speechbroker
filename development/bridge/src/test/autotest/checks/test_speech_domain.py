@@ -32,6 +32,41 @@ class Backend:
 
 
 class SpeechDomainTests(unittest.TestCase):
+    def test_russian_display_candidate_preserves_exact_getter(self):
+        expected = 'закрой дверь'
+        raw = expected.encode().decode('cp1251')
+        b = Backend()
+        with patch.object(b, 'pap', return_value=raw):
+            result = domain.observe(b, {'observation': 'speech.vocabulary', 'key': '$DOOR'})
+        self.assertEqual(result['speech']['vocabulary'], {'phrase': raw, 'comparison': expected})
+        for value in (expected, 'Слово', 'door', 'Р', 'Рџ\ufffd', 'СЏ\nСЏ'):
+            self.assertIsNone(domain.russian_candidate(value))
+        self.assertEqual(domain.russian_candidate('Р\x98РґРё'), 'Иди')
+
+    def test_encoded_papyrus_translations_match_exact_utf8_log_tokens(self):
+        start = 'самопроверка метка {0}'
+        ok = 'ответ на метку {0} через {1} мс'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'broker.log'
+            path.write_bytes(b'')
+            b = Backend(path)
+
+            def pap(script, function, args):
+                if function == 'Translate':
+                    return (start if args[0].endswith('_START') else ok).encode().decode('cp1251')
+                self.assertEqual(function, 'SelfTest')
+                path.write_bytes(line(start.format(12)).encode())
+
+            with patch.object(domain, 'log_file', return_value=path), patch.object(b, 'pap', side_effect=pap):
+                domain.perform(b, {})
+                self.assertEqual(b.s.state['speechRoundtrip']['rawStartTemplate'], start.encode().decode('cp1251'))
+                with path.open('ab') as stream:
+                    stream.write(line(ok.format(11, 21)).encode())
+                self.assertFalse(domain.roundtrip(b)['speech']['events']['roundtripCompleted'])
+                with path.open('ab') as stream:
+                    stream.write(line(ok.format(12, 21)).encode())
+                self.assertTrue(domain.roundtrip(b)['speech']['events']['roundtripCompleted'])
+
     def test_paused_asr_is_empty_and_incomplete_batches_are_not_absence(self):
         b = Backend()
         b.values = {'IsAvailable': True, 'GetInterfaceVersion': 3, 'GetAdapters': ['voice'], 'GetSource': ''}

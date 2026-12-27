@@ -1,0 +1,264 @@
+"""Offline checks for the source-side fixture and result verifier."""
+import copy
+from contextlib import redirect_stderr
+import io
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_build
+import game_check
+import verify_game
+
+
+class FixtureTests(unittest.TestCase):
+    def test_lfs_pointer_does_not_leave_an_empty_fixture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            take = Path(directory) / "unavailable.wav"
+            take.write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
+            output = Path(directory) / "disposable"
+            args = ["game_check.py", "--edition", "se", "--output", str(output)]
+            error = io.StringIO()
+            with patch.object(game_check, "TAKE", take), patch.object(sys, "argv", args), \
+                    redirect_stderr(error), self.assertRaises(SystemExit) as rejected:
+                game_check.main()
+            self.assertEqual(rejected.exception.code, 2)
+            self.assertIn("Git LFS", error.getvalue())
+            self.assertFalse(output.exists())
+
+    def test_fresh_fixture_cannot_replace_previous_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "disposable"
+            args = ["game_check.py", "--edition", "vr", "--turns", "2", "--output", str(output), "--papyrus"]
+            with patch.object(sys, "argv", args):
+                game_check.main()
+                self.assertEqual((output / "speech-test.wav").read_bytes(), game_check.recording_bytes(55, 2))
+                self.assertEqual({p.name: p.read_bytes() for p in (output / "psc").iterdir()},
+                                 game_check.papyrus_sources())
+                old = output / "scenario.json"
+                old.write_bytes(b"keep")
+                with self.assertRaises(FileExistsError):
+                    game_check.main()
+                self.assertEqual(old.read_bytes(), b"keep")
+
+    def test_only_demo_dialogs_change(self):
+        copies = game_check.papyrus_sources()
+        count = 0
+        for component in ("bridge", "subscribers/demo"):
+            for script in (game_check.DEVELOPMENT / component / "papyrus").glob("*.psc"):
+                before = script.read_bytes().splitlines(keepends=True)
+                after = copies.pop(script.name).splitlines(keepends=True)
+                for source, result in zip(before, after, strict=True):
+                    if source == result:
+                        continue
+                    self.assertEqual(component, "subscribers/demo")
+                    self.assertTrue(source.lstrip().startswith(b"Debug.MessageBox("))
+                    self.assertEqual(result, source.replace(b"Debug.MessageBox(", b"Debug.Trace(", 1))
+                    count += 1
+        self.assertEqual(count, 7)
+        self.assertFalse(copies)
+
+    def test_refuse_unexpected_demo_dialogs(self):
+        read = Path.read_bytes
+
+        def changed(script):
+            contents = read(script)
+            if script.stem == "SpeechBrokerDemoObserver":
+                contents += b'\n  Debug.MessageBox("Extra dialog")\n'
+            return contents
+
+        with patch.object(Path, "read_bytes", changed), self.assertRaisesRegex(ValueError, "demo dialogs"):
+            game_check.papyrus_sources()
+
+    def test_test_settings_cannot_select_a_live_device_or_remote_model(self):
+        configs = game_check.cpu_settings()
+        self.assertFalse(configs["speechbroker.json"]["log"]["speechText"])
+        voice = configs["speechbroker-voice.json"]
+        capture = voice["ears"]["capture"]
+        self.assertEqual((capture["source"], capture["file"]), ("file", "speech-test.wav"))
+        self.assertTrue(capture["filePaced"])
+        self.assertFalse(capture["fileLoop"])
+        self.assertFalse(capture["device"]["allowDefault"])
+        self.assertEqual(capture["device"]["input"], [])
+        self.assertFalse(voice["models"]["arbiter"]["logSpeechText"])
+        self.assertEqual({key for key, value in voice["models"]["allow"].items()
+                          if value is True}, {"child"})
+        self.assertFalse(configs["whisper-ru.json"]["enabled"])
+        small = configs["whisper-ru-small.json"]
+        self.assertTrue(small["enabled"] and small["requireSums"])
+        self.assertEqual(small["child"]["device"], "cpu")
+        self.assertEqual(small["budgetMs"], 8000)
+
+    def test_no_world_changes_or_second_selftest(self):
+        for edition, cell in (("se", "QASmoke"), ("vr", "RealmLorkhan")):
+            plan = game_check.scenario(edition, 55)
+            self.assertTrue(plan["requireSaveCustody"])
+            self.assertEqual(plan["cell"], cell)
+            self.assertEqual(plan.get("startMode") == "new-game", edition == "vr")
+            actions = []
+            for step in plan["steps"]:
+                if step["tool"] == "inspect":
+                    self.assertEqual(step["args"], {"kind": "scene"})
+                    continue
+                self.assertEqual(step["tool"], "platform")
+                request = step["args"]["request"]
+                if step["args"]["operation"] == "world.read":
+                    self.assertTrue(request["observation"].startswith("speech."))
+                else:
+                    self.assertEqual(step["args"]["operation"], "object.perform")
+                    self.assertNotIn("poll", step)
+                    actions.append(request)
+            self.assertEqual(actions, [{"action": "speech.event_roundtrip.request",
+                                        "target": "speech-broker", "count": 1}])
+
+    def test_materialized_take_is_unchanged_between_silences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "test.wav"
+            game_check.recording(target, 5)
+            with wave.open(str(game_check.TAKE)) as clip, wave.open(str(target)) as out:
+                self.assertEqual(out.getparams()[:3], (1, 2, 16000))
+                self.assertEqual(out.readframes(80000), bytes(160000))
+                self.assertEqual(out.readframes(clip.getnframes()), clip.readframes(clip.getnframes()))
+                self.assertEqual(out.readframes(48001), bytes(96000))
+            with self.assertRaises(FileExistsError):
+                game_check.recording(target, 5)
+
+    def test_sdk_metadata(self):
+        for name in check_build.PLUGINS:
+            fields = [1, 0x10000, name.encode(), 2, 5, 0x01070680]
+            check_build.check_version(name, check_build.VERSION.pack(*fields))
+            for index, value in ((0, 0), (1, 0), (2, b"Other"), (3, 0), (4, 1), (5, 0x01064920)):
+                modified = fields.copy()
+                modified[index] = value
+                with self.assertRaises(ValueError):
+                    check_build.check_version(name, check_build.VERSION.pack(*modified))
+
+    def test_separate_turns_and_one_selftest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "double.wav"
+            game_check.recording(target, 5, 2)
+            with wave.open(str(game_check.TAKE)) as clip, wave.open(str(target)) as out:
+                samples = clip.readframes(clip.getnframes())
+                expected = bytes(32000 * 5) + samples + bytes(32000 * 6) + samples + bytes(32000 * 3)
+                self.assertEqual(out.readframes(out.getnframes()), expected)
+        for edition in ("se", "vr"):
+            steps = game_check.scenario(edition, 55, 2)["steps"]
+            self.assertEqual(sum(s["args"].get("operation") == "object.perform" for s in steps), 1)
+            checks = {rule["path"]: rule.get("equals") for step in steps for rule in step["assert"]}
+            self.assertEqual(checks["speech.recognition.doorTextCount"], 2)
+            self.assertEqual(checks["speech.auction.doorGreedyAwardCount"], 2)
+
+    def test_library_format_matters_even_under_the_right_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "versionlib-1-7-104-0.bin"
+            for version in (2, 5):
+                path.write_bytes(struct.pack("<5I", version, 1, 7, 104, 0))
+                if version == 2:
+                    with self.assertRaises(ValueError):
+                        check_build.check_library("se", path)
+                else:
+                    check_build.check_library("se", path)
+            csv = path.with_name("version-1-4-15-0.csv")
+            csv.write_bytes(b"id,offset\r\n15189,0.290.1\r\n")
+            check_build.check_library("vr", csv)
+            with self.assertRaises(ValueError):
+                check_build.check_library("vr", path)
+
+
+class ResultTests(unittest.TestCase):
+    def setUp(self):
+        self.receipt = dict(result="passed", restored=True, launchNoticeClosed=True)
+        self.state = dict(done=True, restored=True, restoreErrors=[],
+                          gameTermination=dict(kind="normal_close", exitCode=0))
+        self.record = dict(id=1, topic="world", winner="DemoGreedy", engineId="whisper-ru-small",
+                           latencyMs=2250, isFinal=True, text="Закрой дверь.",
+                           subscribers={"DemoGreedy": {"vocabularyScore": 1.0}})
+        seen = dict(id=1, text=self.record["text"], vocabularyScore=1.0)
+        self.steps = [
+            dict(kind="platform-speech-roundtrip-requested", token=8),
+            dict(kind="platform-speech-roundtrip-observation", token=8, completed=True),
+            dict(kind="platform-speech-native-records", observation="speech.door_recognition",
+                 records=[seen], noTextInjection=True, noBidsSubmitted=True),
+            dict(kind="platform-speech-native-records", observation="speech.door_awards",
+                 records=[dict(seen, isWinner=True)], noTextInjection=True, noBidsSubmitted=True),
+            dict(kind="platform-speech-native-records", observation="speech.utterances",
+                 records=[self.record], noTextInjection=True, noBidsSubmitted=True),
+            dict(kind="original-save-comparison", status="unchanged")]
+
+    def test_related_final_record_and_restoration(self):
+        self.assertEqual(verify_game.verify(self.receipt, self.state, self.steps), [(2250, 1.0)])
+        for key, value in (("id", True), ("topic", "dialogue"), ("winner", "DemoShared"),
+                           ("engineId", "fake"), ("latencyMs", 0), ("isFinal", False),
+                           ("text", "проверка связи"), ("subscribers", {"DemoGreedy": {"vocabularyScore": .5}})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_game.check_record({**self.record, key: value})
+
+    def test_display_candidate_must_match_raw_text(self):
+        original = self.record["text"]
+        row = dict(self.record, text=original.encode("utf-8").decode("cp1251"), textCandidate=original)
+        self.assertEqual(verify_game.check_record(row), (2250, 1.0))
+        with self.assertRaises(ValueError):
+            verify_game.check_record(dict(row, text="другие слова"))
+
+    def test_no_missing_extra_or_repeated_utterance_ids(self):
+        steps = copy.deepcopy(self.steps)
+        records = steps[-2]["records"]
+        with self.assertRaises(ValueError):
+            verify_game.verify(self.receipt, self.state, steps, 2)
+        for observation in steps[2:4]:
+            rows = observation["records"]
+            rows.append(dict(rows[0], id=2))
+        records.append(dict(self.record, id=2, latencyMs=1975))
+        self.assertEqual(verify_game.verify(self.receipt, self.state, steps, 2),
+                         [(2250, 1.0), (1975, 1.0)])
+        with self.assertRaises(ValueError):
+            verify_game.verify(self.receipt, self.state, steps)
+        for ident in (1, 0, 5):
+            records[1]["id"] = ident
+            with self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, self.state, steps, 2)
+
+    def test_reject_ambiguous_delivery_or_restore(self):
+        for extra in (self.steps[0], self.steps[1], self.steps[-2],
+                      dict(kind="original-save-comparison", status="changed")):
+            with self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, self.state, self.steps[:-1] + [extra] + self.steps[-1:])
+
+    def test_recognition_award_and_final_record_must_agree(self):
+        for index, key, value in ((2, "id", 2), (2, "text", "отмена"), (2, "vocabularyScore", True),
+                                  (3, "id", True), (3, "isWinner", False), (3, "vocabularyScore", 0.9)):
+            steps = copy.deepcopy(self.steps)
+            steps[index]["records"][0][key] = value
+            with self.subTest(index=index, key=key), self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, self.state, steps)
+        for index in (2, 3):
+            with self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, self.state, self.steps[:index] + self.steps[index + 1:])
+        pending = dict(self.steps[2], records=[])
+        observed = self.steps[:2] + [pending] + self.steps[2:]
+        self.assertEqual(verify_game.verify(self.receipt, self.state, observed), [(2250, 1.0)])
+
+    def test_incomplete_or_ambiguous_run(self):
+        for index, key, value in ((1, "token", 7), (1, "completed", False),
+                                  (2, "noBidsSubmitted", False), (3, "noTextInjection", False),
+                                  (4, "noBidsSubmitted", False), (5, "status", "changed")):
+            steps = copy.deepcopy(self.steps)
+            steps[index][key] = value
+            with self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, self.state, steps)
+        for key in self.receipt:
+            with self.assertRaises(ValueError):
+                verify_game.verify({**self.receipt, key: False}, self.state, self.steps)
+        for key, value in (("restoreErrors", ["error"]), ("done", False), ("restored", False),
+                           ("gameTermination", {"kind": "abnormal_exit", "exitCode": 1})):
+            with self.assertRaises(ValueError):
+                verify_game.verify(self.receipt, {**self.state, key: value}, self.steps)
+
+
+if __name__ == "__main__":
+    unittest.main()

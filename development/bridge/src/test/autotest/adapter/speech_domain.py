@@ -54,6 +54,21 @@ def text(value, limit=16384, pattern=None):
     return value
 
 
+def russian_candidate(raw):
+    """A reversible display candidate for UTF-8 exposed by Papyrus as CP1251."""
+    if 'Р' not in raw and 'С' not in raw:
+        return None
+    try:
+        # Windows sometimes passes through the otherwise undefined CP1251 byte 98.
+        encoded = b'\x98'.join(piece.encode('cp1251') for piece in raw.split('\x98'))
+        candidate = encoded.decode('utf-8')
+    except UnicodeError:
+        return None
+    if candidate.isprintable() and len(re.findall('[А-Яа-яЁё]', candidate)) >= 2:
+        return candidate
+    return None
+
+
 def number(value, low, high):
     from .platform_math import finite_number
     return finite_number(value, low, high, 'Native speech number unavailable or invalid')
@@ -112,14 +127,18 @@ def appended(state):
 
 def perform(b, req):
     if b.s.state.get('speechRoundtrip'): raise ValueError('Speech roundtrip already requested; never replay')
-    start = native(b, 'Translate', ['$SPEECHBROKER_LOG_SELFTEST_START'])
-    ok = native(b, 'Translate', ['$SPEECHBROKER_LOG_SELFTEST_OK'])
+    raw_start = text(native(b, 'Translate', ['$SPEECHBROKER_LOG_SELFTEST_START']), 2048)
+    raw_ok = text(native(b, 'Translate', ['$SPEECHBROKER_LOG_SELFTEST_OK']), 2048)
+    start = russian_candidate(raw_start) or raw_start
+    ok = russian_candidate(raw_ok) or raw_ok
     start_pattern = template_pattern(start); template_pattern(ok)
     baseline = log_bytes()
     if baseline and not baseline.endswith(b'\n'): raise ValueError('Speech log baseline ends in partial record')
     state = {'game': copy.deepcopy(b.s.state.get('game')), 'offset': len(baseline),
              'prefixSha256': hashlib.sha256(baseline).hexdigest(), 'startTemplate': start, 'okTemplate': ok,
              'status': 'requesting', 'token': None}
+    if (start, ok) != (raw_start, raw_ok):
+        state.update(rawStartTemplate=raw_start, rawOkTemplate=raw_ok)
     if not state['game']: raise ValueError('Owned speech game identity unavailable')
     b.s.state['speechRoundtrip'] = state; b.s.save()
     b.s.log('platform-speech-roundtrip-intent', state=state, mutationReplayAllowed=False)
@@ -168,7 +187,9 @@ def observe(b, req):
         return {'speech': {'broker': {'available': available, 'interfaceVersion': version,
                 'adapters': strings(adapters), 'asrSource': text(source, 1024)}}}
     if kind == 'speech.subscribers': return {'speech': {'subscribers': {'namespaces': strings(native(b, 'GetNamespaces'))}}}
-    if kind == 'speech.vocabulary': return {'speech': {'vocabulary': {'phrase': text(native(b, 'Translate', [req['key']]))}}}
+    if kind == 'speech.vocabulary':
+        raw = text(native(b, 'Translate', [req['key']]))
+        return {'speech': {'vocabulary': {'phrase': raw, 'comparison': russian_candidate(raw) or raw}}}
     records = []; count = 0
     ids=list(range(req['idRange']['first'], req['idRange']['last']+1))
     texts=reads(b,[('GetText',[ident]) for ident in ids])
@@ -177,6 +198,9 @@ def observe(b, req):
         if not utterance: continue  # Broker's documented absence result, not a fabricated utterance.
         if kind == 'speech.utterances':
             row = {'id': ident, 'text': utterance}
+            candidate = russian_candidate(utterance)
+            if candidate:
+                row['textCandidate'] = candidate
             names=req.get('subscriberNamespaces',['DemoGreedy','DemoShared'])
             functions=['GetTopic','GetOutcome','GetWinner','GetEngineId','GetLatencyMs','GetScore','GetComplete','IsFinal']
             calls=[(fn,[ident]) for fn in functions]
@@ -220,7 +244,7 @@ def observe(b, req):
                       {('doorTextCount' if kind == 'speech.door_recognition' else 'doorGreedyAwardCount'): count}},
             'providerRecords': records}
 
-WORLD_FIELDS = ('speech.broker.available', 'speech.broker.interfaceVersion', 'speech.broker.adapters', 'speech.broker.asrSource', 'speech.subscribers.namespaces', 'speech.vocabulary.phrase', 'speech.events.roundtripCompleted', 'speech.recognition.doorTextCount', 'speech.auction.doorGreedyAwardCount', 'speech.utterances.records')
+WORLD_FIELDS = ('speech.broker.available', 'speech.broker.interfaceVersion', 'speech.broker.adapters', 'speech.broker.asrSource', 'speech.subscribers.namespaces', 'speech.vocabulary.phrase', 'speech.vocabulary.comparison', 'speech.events.roundtripCompleted', 'speech.recognition.doorTextCount', 'speech.auction.doorGreedyAwardCount', 'speech.utterances.records')
 
 
 def startup_notice(body):
