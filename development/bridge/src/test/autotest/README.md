@@ -244,6 +244,27 @@ matched all 38 staged inputs to each launch. The 37 speech files matched
 across editions. The bridge, Whisper shim and child SHA-256 prefixes were
 `1224b629d24f`, `807ec0060f8a` and `a7f7308e4b0c`, respectively.
 
+### Two different commands on 2026-12-27 (UTC)
+
+The [competing subscriber check](#two-competing-subscribers) from
+`8622f5d` used the same `7feb27f` binaries, including adapter
+`f8db089aab66`, and the same managed runner with a 5400 s queue limit.
+The mixed WAV had SHA-256 prefix `e675dd792ded`. Each game matched the
+38 pinned inputs, consumed all 1,084,580 samples in four passes without
+loss and excluded text from the startup silence probe.
+
+| Game and scene | Papyrus | ID 1, door | ID 2, radio |
+|---|---:|---:|---:|
+| SE 1.7.104.0, QASmoke | 33 ms | 2329 ms | 2203 ms |
+| VR 1.4.15.0, RealmLorkhan, virtual driver | 33 ms | 2249 ms | 2262 ms |
+
+In both games `DemoGreedy` won the first command. Both subscribers scored
+1.0 for the second. Only `DemoShared` won that tie. The award and denial
+messages confirmed that the other subscriber required exclusive use.
+Both games exited with code 0 on the first attempt. The runner restored
+each profile without errors, confirmed unchanged original saves and closed
+each ticket. Audio came from the WAV. No physical device was used.
+
 ## Source
 
 Adapted from Skyrim Autotest at `d0bdb4f0210ca54bff7ce8a16d033f6e70bc9fea`.
