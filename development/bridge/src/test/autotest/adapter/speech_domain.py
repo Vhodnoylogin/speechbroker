@@ -5,7 +5,8 @@ import re
 from .config import P
 
 OBSERVATIONS = {'speech.broker.status', 'speech.subscribers', 'speech.vocabulary',
-                'speech.utterances', 'speech.door_recognition', 'speech.door_awards', 'speech.event_roundtrip'}
+                'speech.utterances', 'speech.door_recognition', 'speech.door_awards', 'speech.event_roundtrip',
+                'speech.bid_outcomes'}
 ACTION = 'speech.event_roundtrip.request'
 
 
@@ -25,6 +26,7 @@ def validate(operation, req):
     expected = {'observation'}
     if selector == 'speech.vocabulary': expected |= {'key'}
     if selector in ('speech.utterances', 'speech.door_recognition', 'speech.door_awards'): expected |= {'idRange'}
+    if selector == 'speech.bid_outcomes': expected |= {'idRange', 'subscriberNamespaces'}
     if selector in ('speech.door_recognition', 'speech.door_awards'): expected |= {'namespace', 'minimumVocabularyScoreExclusive'}
     if selector == ACTION: expected = {'action', 'count', 'target'}
     optional = {'subscriberNamespaces'} if selector == 'speech.utterances' else set()
@@ -196,7 +198,18 @@ def observe(b, req):
     for ident, observed_text in zip(ids,texts):
         utterance = text(observed_text)
         if not utterance: continue  # Broker's documented absence result, not a fabricated utterance.
-        if kind == 'speech.utterances':
+        if kind == 'speech.bid_outcomes':
+            names = req['subscriberNamespaces']
+            values = reads(b, [('IsWinner', [ident, name]) for name in names] + [('GetText', [ident])])
+            if text(values[-1]) != utterance:
+                raise ValueError('Native utterance changed during observation')
+            if any(type(value) is not bool for value in values[:-1]):
+                raise ValueError('Native winner flag unavailable')
+            winners = [name for name, won in zip(names, values[:-1]) if won]
+            # One shared award can have more than one recipient.
+            count += bool(winners)
+            records.append({'id': ident, 'text': utterance, 'winners': winners})
+        elif kind == 'speech.utterances':
             row = {'id': ident, 'text': utterance}
             candidate = russian_candidate(utterance)
             if candidate:
@@ -239,12 +252,14 @@ def observe(b, req):
             count += int(matched); records.append(row)
     b.s.log('platform-speech-native-records', observation=kind, records=records, atomicSnapshot=False,
             noTextInjection=True, noBidsSubmitted=True)
+    if kind == 'speech.bid_outcomes':
+        return {'speech': {'auction': {'awardedCount': count}}, 'providerRecords': records}
     if kind == 'speech.utterances': return {'speech': {'utterances': {'records': records}}}
     return {'speech': {('recognition' if kind == 'speech.door_recognition' else 'auction'):
                       {('doorTextCount' if kind == 'speech.door_recognition' else 'doorGreedyAwardCount'): count}},
             'providerRecords': records}
 
-WORLD_FIELDS = ('speech.broker.available', 'speech.broker.interfaceVersion', 'speech.broker.adapters', 'speech.broker.asrSource', 'speech.subscribers.namespaces', 'speech.vocabulary.phrase', 'speech.vocabulary.comparison', 'speech.events.roundtripCompleted', 'speech.recognition.doorTextCount', 'speech.auction.doorGreedyAwardCount', 'speech.utterances.records')
+WORLD_FIELDS = ('speech.broker.available', 'speech.broker.interfaceVersion', 'speech.broker.adapters', 'speech.broker.asrSource', 'speech.subscribers.namespaces', 'speech.vocabulary.phrase', 'speech.vocabulary.comparison', 'speech.events.roundtripCompleted', 'speech.recognition.doorTextCount', 'speech.auction.doorGreedyAwardCount', 'speech.auction.awardedCount', 'speech.utterances.records')
 
 
 def startup_notice(body):

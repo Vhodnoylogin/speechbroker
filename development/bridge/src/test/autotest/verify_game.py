@@ -28,18 +28,42 @@ def run_directory(receipt):
     return Path(run)
 
 
-def check_record(row):
+def radio_tie(row):
+    # The two scripts must actually have tied. Simply observing DemoShared
+    # as the winner would also succeed if the other script never bid.
+    table = Path(__file__).resolve().parents[4] / "bridge/localization/speechbroker.log.russian.txt"
+    reasons = dict(line.split("\t", 1) for line in table.read_text(encoding="utf-8-sig").splitlines()
+                   if line.startswith("$SPEECHBROKER_REASON_") and "\t" in line)
+
+    def matches(raw, expected):
+        return isinstance(raw, str) and (raw == expected or raw.encode("cp1251") == expected.encode("utf-8"))
+
+    greedy, shared = (row["subscribers"][name] for name in ("DemoGreedy", "DemoShared"))
+    for vote in (greedy, shared):
+        score = vote["vocabularyScore"]
+        require(type(score) in (int, float) and score == 1.0, "Expected two exact vocabulary matches")
+    require(matches(row["outcome"], "DemoShared - " + reasons["$SPEECHBROKER_REASON_SHARED_TAKES_TIE"]),
+            "The award did not settle a tie on one phrase")
+    require(matches(greedy["denial"], reasons["$SPEECHBROKER_REASON_LOST_AND_GREEDY"]) and shared["denial"] == "",
+            "Exclusivity did not explain the losing bid")
+
+
+def check_record(row, *, radio=False):
     require(type(row["id"]) is int and 1 <= row["id"] <= 4, "Unexpected utterance ID")
     require(row["isFinal"] is True and row["topic"] == "world", "No final world utterance")
     require(row["engineId"] == "whisper-ru-small", "Unexpected model")
     phrase = row.get("textCandidate", row["text"])
     require(isinstance(phrase, str) and isinstance(row["text"], str), "Invalid command text")
-    require(phrase.strip().casefold().rstrip(".!?") == "закрой дверь", "Unexpected command")
+    expected = "проверка связи" if radio else "закрой дверь"
+    require(phrase.strip().casefold().rstrip(".!?") == expected, "Unexpected command")
     if "textCandidate" in row:
         require(row["text"].encode("cp1251") == phrase.encode("utf-8"),
                 "Display candidate does not represent the raw Papyrus text")
-    require(row["winner"] == "DemoGreedy", "Different subscriber won the utterance")
-    score = row["subscribers"]["DemoGreedy"]["vocabularyScore"]
+    winner = "DemoShared" if radio else "DemoGreedy"
+    require(row["winner"] == winner, "Different subscriber won the utterance")
+    if radio:
+        radio_tie(row)
+    score = row["subscribers"][winner]["vocabularyScore"]
     require(type(score) in (int, float) and 0.5 < score <= 1, "Vocabulary did not match the winner")
     require(type(row["latencyMs"]) is int and row["latencyMs"] > 0, "Model timing is missing")
     return row["latencyMs"], score
@@ -48,12 +72,17 @@ def check_record(row):
 def check_history(snapshots, records):
     # Polls may be empty while waiting. Compare the last observation from
     # each stage with the final snapshot, including the raw Papyrus text.
-    for kind in ("speech.door_recognition", "speech.door_awards"):
+    kinds = (("speech.bid_outcomes",) if "speech.bid_outcomes" in snapshots
+             else ("speech.door_recognition", "speech.door_awards"))
+    for kind in kinds:
         earlier = snapshots.get(kind)
         require(isinstance(earlier, list) and len(earlier) == len(records), "Missing or incomplete " + kind)
         for row, final in zip(earlier, records, strict=True):
             require(type(row["id"]) is int and row["id"] == final["id"] and row["text"] == final["text"],
                     "Utterance identity changed during " + kind)
+            if kind == "speech.bid_outcomes":
+                require(row["winners"] == [final["winner"]], "Unexpected recipient list")
+                continue
             score = row["vocabularyScore"]
             require(type(score) in (int, float) and score == final["subscribers"]["DemoGreedy"]["vocabularyScore"],
                     "Vocabulary score changed during " + kind)
@@ -61,8 +90,9 @@ def check_history(snapshots, records):
                 require(row["isWinner"] is True, "Winning bid not confirmed")
 
 
-def verify(receipt, state, steps, turns=1, *, published_ids=None):
+def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False):
     require(type(turns) is int and turns in (1, 2), "Unsupported number of turns")
+    require(not radio or turns == 2, "Expected two turns for the radio fixture")
     require(receipt["result"] == "passed", "Scenario did not pass")
     require(receipt["launchNoticeClosed"] is True, "Launch ticket is still open")
     require(receipt["restored"] is True and state["done"] is True and state["restored"] is True
@@ -93,14 +123,15 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None):
             kind = step["observation"]
             if kind == "speech.door_recognition":
                 require("speech.door_awards" not in snapshots, "Recognition after the award check")
-            if kind in ("speech.door_recognition", "speech.door_awards"):
+            polls = ("speech.bid_outcomes",) if radio else ("speech.door_recognition", "speech.door_awards")
+            if kind in polls:
                 snapshots[kind] = step["records"]
                 continue
             require(kind == "speech.utterances", "Unexpected speech observation")
             records = step["records"]
             require(isinstance(records, list) and len(records) == turns,
                     "Unexpected utterance count in the sampled range")
-            observed = [check_record(row) for row in records]
+            observed = [check_record(row, radio=radio and i == 1) for i, row in enumerate(records)]
             ids = [row["id"] for row in records]
             require(ids == sorted(set(ids)), "Duplicate or unordered utterance IDs")
             require(published_ids is None or published_ids == ids,
@@ -126,15 +157,19 @@ def main():
     state = json.loads((run / "state.json").read_text(encoding="utf-8"))
     require(state["id"] == run.name, "Run ID does not match the directory")
     published, audio = None, ""
+    radio = False
     if args.fixture:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_capture
         published, detail = check_capture.check_run(args.fixture, state, run, args.turns)
+        radio = (args.fixture / "radio-check.wav").is_file()
         audio = f", {detail}"
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:
         readings = verify(receipt, state, (json.loads(line) for line in stream), args.turns,
-                          published_ids=published)
-    timings = ", ".join(f"{latency} ms (DemoGreedy {score:.3f})" for latency, score in readings)
+                          published_ids=published, radio=radio)
+    winners = ("DemoGreedy", "DemoShared") if radio else ("DemoGreedy",) * args.turns
+    timings = ", ".join(f"{latency} ms ({winner} {score:.3f})"
+                        for winner, (latency, score) in zip(winners, readings, strict=True))
     print(f"PASS {state['gameEdition']} with Papyrus roundtrip and {len(readings)} final world record(s), "
           f"whisper-ru-small {timings}{audio}, normal exit 0, restored, saves unchanged, ticket closed")
 

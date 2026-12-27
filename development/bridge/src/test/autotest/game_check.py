@@ -64,23 +64,41 @@ def cpu_settings():
             "whisper-ru-small.json": small, "whisper-ru.json": turbo}
 
 
-def recording_bytes(lead_seconds, turns=1):
-    """Provide time for a fresh world, Papyrus registration and model startup."""
-    if turns not in (1, 2) or not 5 <= lead_seconds <= 120:
-        raise ValueError("Invalid test recording length")
-    with wave.open(str(TAKE), "rb") as clip:
+def samples_from(path):
+    with wave.open(str(path), "rb") as clip:
         if (clip.getparams()[:3] != (1, 2, 16000) or not 0 < clip.getnframes() <= 16000 * 10
                 or clip.getcomptype() != "NONE"):
-            raise ValueError("Expected a materialized mono PCM16/16 kHz door recording")
+            raise ValueError("Expected a materialized mono PCM16/16 kHz recording")
         samples = clip.readframes(clip.getnframes())
         if len(samples) != 2 * clip.getnframes():
-            raise ValueError("Incomplete door recording")
+            raise ValueError("Incomplete recording")
+        return samples
+
+
+def encode_wav(samples):
     stream = io.BytesIO()
     with wave.open(stream, "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-        speech = bytes(BYTES_PER_SECOND * TURN_GAP_SECONDS).join([samples] * turns)
-        out.writeframes(bytes(BYTES_PER_SECOND * lead_seconds) + speech + bytes(BYTES_PER_SECOND * 3))
+        out.writeframes(samples)
     return stream.getvalue()
+
+
+def radio_samples(path):
+    """Use one complete WAV produced by the worker, with no trailing chunks."""
+    samples = samples_from(path)
+    if path.stat().st_size != 44 + len(samples) or path.read_bytes() != encode_wav(samples) or not any(samples):
+        raise ValueError("Invalid radio self-test WAV")
+    return samples
+
+
+def recording_bytes(lead_seconds, turns=1, radio=None):
+    """Provide time for a fresh world, Papyrus registration and model startup."""
+    if turns not in (1, 2) or not 5 <= lead_seconds <= 120 or (radio is not None and turns != 2):
+        raise ValueError("Invalid test recording length")
+    door = samples_from(TAKE)
+    clips = [door] * turns if radio is None else [door, radio]
+    speech = bytes(BYTES_PER_SECOND * TURN_GAP_SECONDS).join(clips)
+    return encode_wav(bytes(BYTES_PER_SECOND * lead_seconds) + speech + bytes(BYTES_PER_SECOND * 3))
 
 
 def recording(target, lead_seconds, turns=1):
@@ -89,7 +107,9 @@ def recording(target, lead_seconds, turns=1):
         stream.write(data)
 
 
-def scenario(edition, lead_seconds, turns=1):
+def scenario(edition, lead_seconds, turns=1, *, radio=False):
+    if radio and turns != 2:
+        raise ValueError("The radio check follows one recorded door command")
     vr = edition == "vr"
     cell = "RealmLorkhan" if vr else "QASmoke"
     plan = {"schemaVersion": 1, "name": "Speech Broker native WAV and Papyrus",
@@ -119,6 +139,10 @@ def scenario(edition, lead_seconds, turns=1):
     read("Check the registered language", "vocabulary", [
         {"path": "speech.vocabulary.comparison", "equals": "закрой дверь"}],
         key="$SPEECHBROKERDEMO_WORD_DOOR")
+    if radio:
+        read("Check the common phrase", "vocabulary", [
+            {"path": "speech.vocabulary.comparison", "equals": "проверка связи"}],
+            key="$SPEECHBROKERDEMO_WORD_RADIOCHECK")
     steps.append({"name": "Request one delivery check", "tool": "platform",
                   "args": {"operation": "object.perform", "request": {
                       "action": "speech.event_roundtrip.request", "target": "speech-broker", "count": 1}},
@@ -126,12 +150,17 @@ def scenario(edition, lead_seconds, turns=1):
     read("Wait for the matching Papyrus answer", "event_roundtrip",
          [{"path": "speech.events.roundtripCompleted", "equals": True}], 10)
     scope = {"first": 1, "last": 4}
-    match = {"idRange": scope, "namespace": "DemoGreedy", "minimumVocabularyScoreExclusive": 0.5}
-    read("Recognize each recorded command", "door_recognition",
-         [{"path": "speech.recognition.doorTextCount", "equals": turns}],
-         lead_seconds + 12 + (turns - 1) * (TURN_GAP_SECONDS + 10), **match)
-    read("Require a winning bid from Papyrus", "door_awards",
-         [{"path": "speech.auction.doorGreedyAwardCount", "equals": turns}], 10, **match)
+    timeout = lead_seconds + 12 + (turns - 1) * (TURN_GAP_SECONDS + 10)
+    if radio:
+        read("Wait for two completed awards", "bid_outcomes",
+             [{"path": "speech.auction.awardedCount", "equals": turns}], timeout,
+             idRange=scope, subscriberNamespaces=["DemoGreedy", "DemoShared"])
+    else:
+        match = {"idRange": scope, "namespace": "DemoGreedy", "minimumVocabularyScoreExclusive": 0.5}
+        read("Recognize each recorded command", "door_recognition",
+             [{"path": "speech.recognition.doorTextCount", "equals": turns}], timeout, **match)
+        read("Require a winning bid from Papyrus", "door_awards",
+             [{"path": "speech.auction.doorGreedyAwardCount", "equals": turns}], 10, **match)
     read("Inspect the winning utterances", "utterances",
          [{"path": "speech.utterances.records", "type": "array"}], idRange=scope)
     return plan
@@ -143,20 +172,27 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New test input directory")
     parser.add_argument("--lead-seconds", type=int, default=55)
     parser.add_argument("--turns", type=int, choices=(1, 2), default=1,
-                        help="Replay the same command once or twice in separate turns")
+                        help="Replay one or two commands in separate turns")
+    parser.add_argument("--radio-wav", type=Path, help="Use Polygon's radio self-test as the second command")
     parser.add_argument("--papyrus", action="store_true", help="Also prepare test-only sources in psc/")
     args = parser.parse_args()
     if not 5 <= args.lead_seconds <= 120:
         parser.error("Use a lead of 5 to 120 seconds")
+    if args.radio_wav and args.turns != 2:
+        parser.error("--radio-wav requires --turns 2")
     documents = cpu_settings()
-    documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns)
+    documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns, radio=bool(args.radio_wav))
     scripts = papyrus_sources() if args.papyrus else {}
     # Resolve the large-file dependency before creating anything on disk.
     try:
-        wav = recording_bytes(args.lead_seconds, args.turns)
+        radio = radio_samples(args.radio_wav) if args.radio_wav else None
+        wav = recording_bytes(args.lead_seconds, args.turns, radio)
     except (FileNotFoundError, EOFError, wave.Error, ValueError):
-        parser.error("Expected materialized Git LFS take door-closed.wav in mono PCM16 at 16 kHz")
+        parser.error("Expected a materialized Git LFS door take and any radio WAV in mono PCM16 at 16 kHz")
     args.output.mkdir(parents=True, exist_ok=False)
+    if radio is not None:
+        with (args.output / "radio-check.wav").open("xb") as stream:
+            stream.write(encode_wav(radio))
     with (args.output / "speech-test.wav").open("xb") as stream:
         stream.write(wav)
     if scripts:

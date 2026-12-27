@@ -154,6 +154,30 @@ class SpeechDomainTests(unittest.TestCase):
                 with path.open('a', encoding='utf-8') as f: f.write(line('self-test token 8'))
                 with self.assertRaisesRegex(ValueError, 'Overlapping'): domain.roundtrip(b)
 
+    def test_explicit_award_recipients_count_one_utterance_once(self):
+        req = dict(observation="speech.bid_outcomes", idRange=dict(first=1, last=3),
+                   subscriberNamespaces=["Alpha", "Beta"])
+        platform.validate({"operation": "world.read", "request": req})
+        b = Backend()
+        b.values = {("GetText", (1,)): "one", ("GetText", (2,)): "two", ("GetText", (3,)): "",
+                    ("IsWinner", (1, "Alpha")): True, ("IsWinner", (1, "Beta")): True,
+                    ("IsWinner", (2, "Alpha")): False, ("IsWinner", (2, "Beta")): False}
+        result = domain.observe(b, req)
+        self.assertEqual(result["speech"]["auction"]["awardedCount"], 1)
+        self.assertEqual(result["providerRecords"], [
+            {"id": 1, "text": "one", "winners": ["Alpha", "Beta"]},
+            {"id": 2, "text": "two", "winners": []}])
+        self.assertEqual({call[1] for call in b.calls}, {"GetText", "IsWinner"})
+        b.values[("IsWinner", (1, "Alpha"))] = 1
+        with self.assertRaisesRegex(ValueError, "flag"):
+            domain.observe(b, req)
+        for bad in ([], ["Alpha", "Alpha"], ["Alpha", "Beta", "C", "D"]):
+            with self.assertRaises(ValueError):
+                domain.validate("world.read", dict(req, subscriberNamespaces=bad))
+        for missing in ("idRange", "subscriberNamespaces"):
+            with self.assertRaises(ValueError):
+                domain.validate("world.read", {key: value for key, value in req.items() if key != missing})
+
     def test_recognition_and_awards_exact_nonempty_strict_predicate(self):
         b = Backend(); b.values = {('GetText',(1,)):'heard',('GetText',(2,)):'',('GetText',(3,)):'boundary',
             ('GetVocabularyScore',(1,'DemoGreedy')):.6,('GetVocabularyScore',(3,'DemoGreedy')):.5,

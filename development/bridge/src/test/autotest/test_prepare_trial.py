@@ -150,5 +150,21 @@ class TrialTests(unittest.TestCase):
             self.plan()
 
 
+    def test_radio_and_repeated_door_scenarios_are_not_interchangeable(self):
+        clip = self.fixture / "radio-check.wav"
+        scenario = self.fixture / "scenario.json"
+        samples = b"\x04\x02" * 4000
+        clip.write_bytes(trial.game_check.encode_wav(samples))
+        (self.fixture / "speech-test.wav").write_bytes(trial.game_check.recording_bytes(55, 2, samples))
+        scenario.write_text(json.dumps(trial.game_check.scenario("vr", 55, 2)))
+        with self.assertRaises(ValueError):
+            trial.check_replay(self.fixture, "vr")
+        scenario.write_text(json.dumps(trial.game_check.scenario("vr", 55, 2, radio=True)))
+        self.assertEqual(trial.check_replay(self.fixture, "vr"), 2)
+        clip.write_bytes(trial.game_check.encode_wav(samples[::-1]))
+        with self.assertRaises(ValueError):
+            trial.check_replay(self.fixture, "vr")
+
+
 if __name__ == "__main__":
     unittest.main()

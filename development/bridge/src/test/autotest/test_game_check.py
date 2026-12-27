@@ -155,6 +155,31 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual(checks["speech.recognition.doorTextCount"], 2)
             self.assertEqual(checks["speech.auction.doorGreedyAwardCount"], 2)
 
+    def test_radio_fixture_uses_an_explicit_second_clip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "self-test.wav"
+            samples = b"\x03\x10" * 16000
+            source.write_bytes(game_check.encode_wav(samples))
+            output = Path(directory) / "input"
+            args = ["game_check.py", "--edition", "se", "--output", str(output), "--turns", "2",
+                    "--radio-wav", str(source), "--lead-seconds", "10"]
+            with patch.object(sys, "argv", args):
+                game_check.main()
+            self.assertEqual(source.read_bytes(), (output / "radio-check.wav").read_bytes())
+            self.assertEqual((output / "speech-test.wav").read_bytes(),
+                             game_check.recording_bytes(10, 2, samples))
+            steps = json.loads((output / "scenario.json").read_text(encoding="utf-8"))["steps"]
+            self.assertEqual(sum(s["args"].get("operation") == "object.perform" for s in steps), 1)
+            self.assertEqual(steps[-2]["args"]["request"]["subscriberNamespaces"],
+                             ["DemoGreedy", "DemoShared"])
+            self.assertEqual(steps[-2]["assert"], [{"path": "speech.auction.awardedCount", "equals": 2}])
+            for bad in (source.read_bytes() + b"extra", game_check.encode_wav(bytes(500))):
+                source.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    game_check.radio_samples(source)
+            with self.assertRaises(ValueError):
+                game_check.recording_bytes(10, 1, samples)
+
     def test_library_format_matters_even_under_the_right_name(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "versionlib-1-7-104-0.bin"
@@ -314,6 +339,43 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(verify_game.check_record(row), (2250, 1.0))
         with self.assertRaises(ValueError):
             verify_game.check_record(dict(row, text="другие слова"))
+
+    def test_radio_requires_two_bids_an_actual_tie_and_one_recipient(self):
+        radio = dict(self.record, id=2, winner="DemoShared", text="Проверка связи.", latencyMs=1750,
+                     subscribers={"DemoGreedy": {"vocabularyScore": 1.0, "denial": "проиграл, а делиться отказался"},
+                                  "DemoShared": {"vocabularyScore": 1.0, "denial": ""}},
+                     outcome="DemoShared - одну команду просят несколько, порядок не задан - её делают те, кто делится")
+        rows = [self.record, radio]
+        awards = [dict(id=row["id"], text=row["text"], winners=[row["winner"]]) for row in rows]
+        steps = self.steps[:2] + [dict(self.steps[2], observation="speech.bid_outcomes", records=awards),
+                                  dict(self.steps[4], records=rows), self.steps[-1]]
+
+        def check(data):
+            return verify_game.verify(self.receipt, self.state, data, 2, radio=True, published_ids=[1, 2])
+
+        self.assertEqual(check(steps), [(2250, 1.0), (1750, 1.0)])
+        for field in ("outcome", "text"):
+            value = radio[field]
+            radio[field] = value.encode("utf-8").decode("cp1251")
+            if field == "text":
+                radio["textCandidate"] = value
+                awards[1]["text"] = radio[field]
+        self.assertEqual(check(steps), [(2250, 1.0), (1750, 1.0)])
+        for key, value in (("winner", "DemoGreedy"), ("outcome", "DemoShared - alone"),
+                           ("textCandidate", "Закрой дверь.")):
+            changed = copy.deepcopy(steps)
+            changed[3]["records"][1][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check(changed)
+        for name, key, value in (("DemoGreedy", "denial", ""), ("DemoShared", "denial", "no"),
+                                 ("DemoGreedy", "vocabularyScore", .9), ("DemoShared", "vocabularyScore", True)):
+            changed = copy.deepcopy(steps)
+            changed[3]["records"][1]["subscribers"][name][key] = value
+            with self.subTest(name=name, key=key), self.assertRaises(ValueError):
+                check(changed)
+        awards[1]["winners"].append("DemoGreedy")
+        with self.assertRaisesRegex(ValueError, "recipient"):
+            check(steps)
 
     def test_no_missing_extra_or_repeated_utterance_ids(self):
         steps = copy.deepcopy(self.steps)

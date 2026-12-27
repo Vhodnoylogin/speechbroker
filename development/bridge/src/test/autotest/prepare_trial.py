@@ -37,18 +37,20 @@ def check_replay(fixture, edition):
     if plan["cell"] != game_check.scenario(edition, 55)["cell"]:
         raise ValueError("The test scenario and connection must use the same edition")
     wav = fixture / "speech-test.wav"
+    second = fixture / "radio-check.wav"
+    radio = game_check.radio_samples(second) if second.exists() else None
     # Infer the lead from the generated clip length. Confirm every byte,
     # including the original take, silence between turns and the WAV header.
-    for turns in (1, 2):
-        shortest = game_check.recording_bytes(5, turns)
+    for turns in ((1, 2) if radio is None else (2,)):
+        shortest = game_check.recording_bytes(5, turns, radio)
         extra, remainder = divmod(wav.stat().st_size - len(shortest), game_check.BYTES_PER_SECOND)
         lead = 5 + extra
         if remainder or not 5 <= lead <= 120:
             continue
-        expected = game_check.recording_bytes(lead, turns)
+        expected = game_check.recording_bytes(lead, turns, radio)
         if digest(wav) != hashlib.sha256(expected).hexdigest():
             continue
-        if canonical(plan) != canonical(game_check.scenario(edition, lead, turns)):
+        if canonical(plan) != canonical(game_check.scenario(edition, lead, turns, radio=radio is not None)):
             raise ValueError("Regenerate the scenario to match the test recording")
         return turns
     raise ValueError("Regenerate the unmodified test recording")

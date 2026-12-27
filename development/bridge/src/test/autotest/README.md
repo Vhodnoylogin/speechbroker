@@ -53,8 +53,9 @@ Use [game_check.py](game_check.py) with `--edition se` or `--edition vr` and
 wraps the materialized Audiolab `door-closed.wav` with silence and creates
 `speech-test.wav`, `scenario.json` and four disposable settings files
 derived from the shipped defaults. The default lead is 55 seconds.
-Only the recorded test phrase supplies speech. No text injection or test
-bid is allowed.
+By default only the recorded test phrase supplies speech. Both the default
+and mixed recordings exercise the production ASR and bidding paths without
+text injection or manual bids.
 
 Use an isolated test profile with DevBench 1.43.0, the bridge, adapter,
 Whisper RU and the demo subscribers. Include both ESP files, compiled
@@ -162,6 +163,34 @@ probe, one interim and one final pass per turn without lost samples, and
 one independent publication per Papyrus ID. The checker reads the Russian
 message templates from the checkout. It prints aggregate facts only.
 Omit `--fixture` for older receipts without dispatch pins or collected logs.
+
+### Two competing subscribers
+
+Generate a new local Russian “Проверка связи.” WAV with the
+[voice worker](../../../../tools/audiolab/docs/voice-worker.md) and the
+Autotest Polygon client. From this folder, choose a new path for
+`$radio` and a separate unused `$inputDir` on the work drive.
+
+```powershell
+$broker = (Resolve-Path '../../../../tools/audiolab').Path
+python -IB -X utf8 "$runner/run.py" polygon self-test --broker $broker --wav $radio
+if ($LASTEXITCODE) { throw 'Radio self-test failed' }
+python -IB game_check.py --edition se --turns 2 --radio-wav $radio --output $inputDir
+if ($LASTEXITCODE) { throw 'Invalid mixed recording' }
+```
+
+Use `--edition vr` with another new directory for VR. Prepare the trial
+and dispatch pins as above. The generator keeps a PCM16 copy called
+`radio-check.wav` in the fixture so the trial can verify the complete
+recording before launch. The copy stays outside the game. Supply both
+`--turns 2` and `--fixture $inputDir` to `verify_game.py`.
+
+The recorded door command should go to `DemoGreedy`. Both subscribers
+then bid on the radio phrase. The read-only `speech.bid_outcomes`
+observation queries `IsWinner` for each subscriber. The verifier also
+checks each radio bid's score, the localized reason for the shared
+award and the reason the exclusive subscriber lost. This distinguishes
+a tie won by `DemoShared` from an uncontested award.
 
 ### Local checks on 2026-12-27 (UTC)
 
