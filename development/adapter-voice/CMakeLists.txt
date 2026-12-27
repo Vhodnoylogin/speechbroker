@@ -141,6 +141,9 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>" --silence)
         add_test(NAME voice-file-two-turns COMMAND "${Python3_EXECUTABLE}" -IB
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>" --twice)
-        set_tests_properties(voice-file-replay voice-file-silence voice-file-two-turns PROPERTIES TIMEOUT 20)
+        add_test(NAME voice-file-paced COMMAND "${Python3_EXECUTABLE}" -IB
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/file-replay.py" "$<TARGET_FILE:voice-file-check>" --paced)
+        set_tests_properties(voice-file-replay voice-file-silence voice-file-two-turns voice-file-paced
+            PROPERTIES TIMEOUT 20)
     endif()
 endif()

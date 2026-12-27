@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -949,6 +950,8 @@ namespace Voice
 
 			running.store(true, std::memory_order_release);
 			Announce(true);
+			using Clock = std::chrono::steady_clock;
+			const auto started = Clock::now();
 
 			while (!stopping.load(std::memory_order_acquire)) {
 				const auto frames = wav.Read(raw.data(), block);
@@ -989,10 +992,19 @@ namespace Voice
 				Deliver(raw.data(), frames, false);
 
 				if (settings.filePaced) {
-					// THE PACING NEVER REACHES SEGMENTATION. It is a sleep in this
-					// thread and nothing else; not one number derived from it is
-					// handed to the gate, the pacer or the turn (Capture.h).
-					WaitForSingleObject(quit, pace);
+					// A relative wait for every block accumulates Windows timer
+					// rounding and ring stalls. Pace against all delivered frames,
+					// including short blocks and loops. Segmentation still counts
+					// samples only. Keep the stop event interruptible.
+					using namespace std::chrono;
+					const auto due = started + seconds(delivered / source.rate) +
+					                 nanoseconds(delivered % source.rate * 1'000'000'000ULL / source.rate);
+					for (;;) {
+						const auto left = ceil<milliseconds>(due - Clock::now()).count();
+						if (left <= 0 || WaitForSingleObject(quit, static_cast<DWORD>(left)) != WAIT_TIMEOUT) {
+							break;
+						}
+					}
 				}
 			}
 		}

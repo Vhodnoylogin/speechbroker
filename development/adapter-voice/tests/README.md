@@ -9,6 +9,13 @@ and the UTF-8 length limit. The scheduler test inserts a short deadline
 while the timer is waiting for a longer one. The WAV tests need a
 Python interpreter at CMake configuration time.
 
+`voice-file-paced` starts and stops a silent two-second capture twice.
+It checks the duration and all 32,007 input samples, including the short
+last block. Five-millisecond blocks expose accumulated timer rounding
+on Windows. The file feeder schedules each wait from the total frames
+delivered since start, independently of how the worker was scheduled.
+Microphone capture and segmentation keep their existing sample clocks.
+
 The optional `voice-whisper-replay` target combines the real voice and
 Whisper cores **only in a test executable**. It runs the CPU child through its
 normal pipe, verifies the model checksums, waits for the initial silence
@@ -58,6 +65,14 @@ With the CPU profile on 2026-12-27 (UTC), four passes produced two pieces
 with measured latencies of 2411 and 2274 ms. The startup silence probe
 returned text but produced no command. The device-free CTest suite also
 checks the two-turn case after stopping and restarting capture.
+
+The full 55-second lead revealed timer drift on Windows. The old relative
+wait reached only 1,005,760 samples before the test limit and produced
+one turn. With frame-based deadlines the same 67.968-second WAV delivered
+all 1,087,488 samples, two turns, four passes and no dropped requests or
+timeouts. The two winning latencies were 2214 and 2278 ms. The process
+exited normally. This result covers the native adapter and model path
+outside Skyrim.
 
 For teardown regressions, repeat both checks with a fresh process each time.
 Successful recognition alone is insufficient. Confirm a normal process
