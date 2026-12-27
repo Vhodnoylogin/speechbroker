@@ -1,0 +1,110 @@
+"""Check the collected native log against the file-only Russian game fixture."""
+from pathlib import Path, PureWindowsPath
+import re
+from string import Formatter
+import wave
+
+from game_check import DEVELOPMENT
+from prepare_trial import PLUGINS, VOICE, check_replay, digest, load
+
+
+def labels():
+    values = {}
+    for source in (DEVELOPMENT / "adapter-voice/localization").glob("*.russian.txt"):
+        for line in source.read_text(encoding="utf-8-sig").splitlines():
+            key, separator, value = line.partition("\t")
+            if separator and key.startswith("$SPEECHBROKERVOICE_"):
+                values[key.removeprefix("$SPEECHBROKERVOICE_")] = value
+    return values
+
+
+def messages(log, table, key, *fields):
+    # Match full log entries and put localized placeholders back in argument order.
+    # Never search player text for a substring that resembles a diagnostic.
+    pattern = r"^\[[0-9:. -]+\] \[global log\] \[(?:info|warning)\] "
+    for literal, index, _, _ in Formatter().parse(table["LOG_" + key]):
+        pattern += re.escape(literal)
+        if index is not None:
+            pattern += f"(?P<p{index}>{fields[int(index)]})"
+    for match in re.finditer(pattern + r"\r?$", log, flags=re.MULTILINE):
+        yield tuple(match[f"p{i}"] for i in range(len(fields)))
+
+
+def verify(log, frames, turns):
+    table = labels()
+
+    def rows(name, *fields):
+        return list(messages(log, table, name, *fields))
+
+    num, text = r"[0-9]+", r"[^\r\n]+?"
+    sources = rows("EARS_DEVICE", text, num, num, num)
+    ends = rows("CAPTURE_FILE_END", text, num)
+    if (len(sources) != 1 or sources[0][1:] != ("16000", "1", "16000")
+            or Path(sources[0][0].replace("\\", "/")).name != "speech-test.wav"
+            or ends != [(sources[0][0], str(frames))]):
+        raise ValueError("Expected complete playback of the test WAV")
+
+    sent = rows("PROBE_SENT", text, num, num)
+    invented = rows("MODEL_INVENTS", text)
+    passed = rows("MODEL_PROBE_PASSED", text)
+    if (len(sent) != 1 or sent[0][0] != "whisper-ru-small" or sent[0][2] != "1000"
+            or invented + passed != [("whisper-ru-small",)]):
+        raise ValueError("Expected one silence probe and one outcome")
+
+    passes = rows("EARS_PASS", num, num, text, num, num, num)
+    expected = [(str(n), serial, table["WORD_PASS_" + kind])
+                for n in range(1, turns + 1) for serial, kind in (("1", "INTERIM"), ("2", "FINAL"))]
+    if ([row[:3] for row in passes] != expected
+            or any(int(row[3]) <= 0 or row[5] != "0" for row in passes)):
+        raise ValueError("Missing, additional or lossy audio pass")
+
+    pieces = rows("PIECE_NUMBERED", num, num, num, num, r"[0-9]+[.,][0-9]+")
+    ids = [int(row[1]) for row in pieces]
+    if (len(pieces) != turns or len({row[0] for row in pieces}) != turns
+            or ids != sorted(set(ids)) or not ids or ids[0] <= 0
+            or any(row[2:4] != ("0", "0") for row in pieces)):
+        raise ValueError("Expected independent native publications")
+    outcome = "text isolated" if invented else "silent"
+    return ids, f"{frames} frames, {len(passes)} lossless passes, startup probe {outcome}"
+
+
+def check_inputs(fixture, state):
+    """Tie the user's pins, recorded launch and the local WAV to the same run."""
+    pins = load(fixture / "pins.json")
+    inputs = state["dispatchInputs"]
+    fields = {"configurationSha256", "scenarioPlanSha256", "scenarioBytesSha256", "executorSourceSha256"}
+    if (not fields.issubset(inputs["verifiedFields"]) or any(
+            not re.fullmatch("[0-9a-f]{64}", pins[key]) or inputs[key] != pins[key] for key in fields)
+            or pins["scenarioBytesSha256"] != digest(fixture / "scenario.json")):
+        raise ValueError("Launch does not match checked input pins")
+
+    trial = load(fixture / "trial.json")
+    root = PureWindowsPath(trial["overwrite"])
+    staged = trial["staged_plugins"]
+    actual = state["preparedInputsAtDispatch"]["stagedPlugins"]
+    expected = {root / row["destination"]: row["sha256"] for row in staged}
+    observed = {PureWindowsPath(row["destination"]): row["sha256"] for row in actual}
+    if (trial["game_edition"] != state["gameEdition"] or len(expected) != len(staged)
+            or len(observed) != len(actual) or expected != observed
+            or expected.get(root / VOICE / "speech-test.wav") != digest(fixture / "speech-test.wav")):
+        raise ValueError("Staged game inputs do not match the trial")
+    adapter = observed[root / PLUGINS / "SpeechBrokerVoiceAdapter.dll"]
+    if not re.fullmatch("[0-9a-f]{64}", adapter):
+        raise ValueError("Invalid staged voice adapter hash")
+    return f"{len(observed)} pinned inputs, adapter {adapter[:12]}"
+
+
+def check_run(fixture, state, run, turns):
+    if check_replay(fixture, state["gameEdition"]) != turns:
+        raise ValueError("Fixture and observed turn count differ")
+    pinned = check_inputs(fixture, state)
+    with wave.open(str(fixture / "speech-test.wav"), "rb") as clip:
+        frames = clip.getnframes()
+    source = run / "evidence/SpeechBrokerVoiceAdapter.log"
+    limit = 4 * 1024 * 1024
+    with source.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Oversized replay log")
+    ids, audio = verify(data.decode("utf-8-sig"), frames, turns)
+    return ids, f"{pinned}, {audio}"

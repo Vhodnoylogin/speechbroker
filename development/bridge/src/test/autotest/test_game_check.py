@@ -2,6 +2,7 @@
 import copy
 from contextlib import redirect_stderr
 import io
+import json
 from pathlib import Path
 import struct
 import sys
@@ -12,6 +13,7 @@ import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_build
+import check_capture
 import game_check
 import verify_game
 
@@ -170,6 +172,92 @@ class FixtureTests(unittest.TestCase):
                 check_build.check_library("vr", path)
 
 
+class CaptureTests(unittest.TestCase):
+    def setUp(self):
+        table = check_capture.labels()
+        source = r"D:\demo\speech-test.wav"
+
+        def entry(key, *args):
+            message = table["LOG_" + key].format(*args)
+            return "[2026-12-27 01:02:03.004] [global log] [info] " + message + "\r\n"
+
+        self.entry = entry
+        self.events = [
+            entry("EARS_DEVICE", source, 16000, 1, 16000),
+            entry("PROBE_SENT", "whisper-ru-small", 1, 1000),
+            entry("MODEL_INVENTS", "whisper-ru-small").replace("[info]", "[warning]"),
+            entry("EARS_PASS", 1, 1, table["WORD_PASS_INTERIM"], 1500, 300, 0),
+            entry("EARS_PASS", 1, 2, table["WORD_PASS_FINAL"], 1500, 1600, 0),
+            entry("PIECE_NUMBERED", 1, 1, 0, 0, 0.85),
+            entry("CAPTURE_FILE_END", source, 80000)]
+
+    def test_probe_and_file_accounting(self):
+        ids, summary = check_capture.verify("".join(self.events), 80000, 1)
+        self.assertEqual(ids, [1])
+        self.assertIn("text isolated", summary)
+        self.assertNotIn("demo", summary)
+        self.events[2] = self.entry("MODEL_PROBE_PASSED", "whisper-ru-small")
+        ids, summary = check_capture.verify("".join(self.events), 80000, 1)
+        self.assertEqual(ids, [1])
+        self.assertIn("probe silent", summary)
+
+    def test_reject_partial_capture_missing_or_repeated_events(self):
+        for n in range(len(self.events)):
+            for count in (0, 2):
+                events = self.events[:n] + [self.events[n]] * count + self.events[n + 1:]
+                with self.subTest(index=n, count=count), self.assertRaises(ValueError):
+                    check_capture.verify("".join(events), 80000, 1)
+        with self.assertRaises(ValueError):
+            check_capture.verify("".join(self.events), 80001, 1)
+        with self.assertRaises(ValueError):
+            check_capture.verify("".join(self.events).replace("speech-test.wav", "other.wav"), 80000, 1)
+        self.events[2] = self.events[2].replace("[warning] ", "[warning] echoed text ")
+        with self.assertRaises(ValueError):
+            check_capture.verify("".join(self.events), 80000, 1)
+
+    def test_reject_dropped_samples_and_refinements(self):
+        label = check_capture.labels()["WORD_PASS_FINAL"]
+        for n, replacement in (
+                (4, self.entry("EARS_PASS", 1, 2, label, 1500, 1600, 1)),
+                (5, self.entry("PIECE_NUMBERED", 2, 2, 1, 0, 0.85)),
+                (5, self.entry("PIECE_NUMBERED", 2, 2, 0, 1, 0.85))):
+            events = self.events.copy()
+            events[n] = replacement
+            with self.assertRaises(ValueError):
+                check_capture.verify("".join(events), 80000, 1)
+
+    def test_dispatch_must_refer_to_this_wav_and_adapter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            wav = root / "speech-test.wav"
+            scenario = root / "scenario.json"
+            wav.write_bytes(b"private test audio")
+            scenario.write_bytes(b"{}")
+            pins = dict(configurationSha256="1" * 64, scenarioPlanSha256="2" * 64,
+                        scenarioBytesSha256=check_capture.digest(scenario), executorSourceSha256="3" * 64)
+            (root / "pins.json").write_text(json.dumps(pins))
+            staged = [dict(destination=check_capture.PLUGINS + "SpeechBrokerVoiceAdapter.dll", sha256="a" * 64),
+                      dict(destination=check_capture.VOICE + wav.name, sha256=check_capture.digest(wav))]
+            trial = dict(game_edition="se", overwrite=r"D:\demo\overwrite", staged_plugins=staged)
+            (root / "trial.json").write_text(json.dumps(trial))
+            actual = [dict(row, destination="D:/Demo/Overwrite/" + row["destination"]) for row in staged]
+            state = dict(gameEdition="se", dispatchInputs=dict(pins, verifiedFields=list(pins)),
+                         preparedInputsAtDispatch=dict(stagedPlugins=actual))
+            self.assertIn("aaaaaaaaaaaa", check_capture.check_inputs(root, state))
+            for key in pins:
+                changed = copy.deepcopy(state)
+                changed["dispatchInputs"][key] = "0" * 64
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    check_capture.check_inputs(root, changed)
+            for replacement in (actual[:1], actual + actual[:1], [dict(actual[0], sha256="0" * 64), actual[1]]):
+                changed = dict(state, preparedInputsAtDispatch=dict(stagedPlugins=replacement))
+                with self.assertRaises(ValueError):
+                    check_capture.check_inputs(root, changed)
+            wav.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                check_capture.check_inputs(root, state)
+
+
 class ResultTests(unittest.TestCase):
     def setUp(self):
         self.receipt = dict(result="passed", restored=True, launchNoticeClosed=True)
@@ -211,6 +299,8 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(verify_game.run_directory({"run": "owned"}), Path("owned"))
 
     def test_related_final_record_and_restoration(self):
+        with self.assertRaisesRegex(ValueError, "Native publications"):
+            verify_game.verify(self.receipt, self.state, self.steps, published_ids=[2])
         self.assertEqual(verify_game.verify(self.receipt, self.state, self.steps), [(2250, 1.0)])
         for key, value in (("id", True), ("topic", "dialogue"), ("winner", "DemoShared"),
                            ("engineId", "fake"), ("latencyMs", 0), ("isFinal", False),

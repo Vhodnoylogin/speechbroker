@@ -50,7 +50,7 @@ def check_replay(fixture, edition):
             continue
         if canonical(plan) != canonical(game_check.scenario(edition, lead, turns)):
             raise ValueError("Regenerate the scenario to match the test recording")
-        return
+        return turns
     raise ValueError("Regenerate the unmodified test recording")
 
 

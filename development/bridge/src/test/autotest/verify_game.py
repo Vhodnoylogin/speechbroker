@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 
 def require(condition, message):
@@ -60,7 +61,7 @@ def check_history(snapshots, records):
                 require(row["isWinner"] is True, "Winning bid not confirmed")
 
 
-def verify(receipt, state, steps, turns=1):
+def verify(receipt, state, steps, turns=1, *, published_ids=None):
     require(type(turns) is int and turns in (1, 2), "Unsupported number of turns")
     require(receipt["result"] == "passed", "Scenario did not pass")
     require(receipt["launchNoticeClosed"] is True, "Launch ticket is still open")
@@ -102,6 +103,8 @@ def verify(receipt, state, steps, turns=1):
             observed = [check_record(row) for row in records]
             ids = [row["id"] for row in records]
             require(ids == sorted(set(ids)), "Duplicate or unordered utterance IDs")
+            require(published_ids is None or published_ids == ids,
+                    "Native publications disagree with Papyrus utterance IDs")
             check_history(snapshots, records)
     require(saved == "unchanged", "Original saves were not verified")
     require(completed, "Papyrus roundtrip was not proven")
@@ -113,6 +116,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path, help="JSON output of the managed run")
     parser.add_argument("--turns", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--fixture", type=Path, help="Also verify file capture and native publications")
     args = parser.parse_args()
     receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig"))
     try:
@@ -121,11 +125,18 @@ def main():
         parser.error(str(error))
     state = json.loads((run / "state.json").read_text(encoding="utf-8"))
     require(state["id"] == run.name, "Run ID does not match the directory")
+    published, audio = None, ""
+    if args.fixture:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import check_capture
+        published, detail = check_capture.check_run(args.fixture, state, run, args.turns)
+        audio = f", {detail}"
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:
-        readings = verify(receipt, state, (json.loads(line) for line in stream), args.turns)
+        readings = verify(receipt, state, (json.loads(line) for line in stream), args.turns,
+                          published_ids=published)
     timings = ", ".join(f"{latency} ms (DemoGreedy {score:.3f})" for latency, score in readings)
     print(f"PASS {state['gameEdition']} with Papyrus roundtrip and {len(readings)} final world record(s), "
-          f"whisper-ru-small {timings}, normal exit 0, restored, saves unchanged, ticket closed")
+          f"whisper-ru-small {timings}{audio}, normal exit 0, restored, saves unchanged, ticket closed")
 
 
 if __name__ == "__main__":

@@ -148,6 +148,21 @@ records. IDs, raw text and vocabulary scores must agree. It also checks
 that any repaired display text can be recovered from the original Papyrus
 bytes.
 
+For a managed run with the recorded CPU fixture, use the collected
+diagnostics before discarding the private files. The fixture directory
+must still contain the WAV, scenario, trial and `pins.json`.
+
+```powershell
+python -IB -X utf8 verify_game.py "$inputDir/managed.json" --turns 2 --fixture $inputDir
+```
+
+This compares the four verified dispatch pins, the staged filenames and
+hashes, and the WAV length with the capture log. It requires one silence
+probe, one interim and one final pass per turn without lost samples, and
+one independent publication per Papyrus ID. The checker reads the Russian
+message templates from the checkout. It prints aggregate facts only.
+Omit `--fixture` for older receipts without dispatch pins or collected logs.
+
 ### Local checks on 2026-12-27 (UTC)
 
 Autotest 0.6.0a6, CPU, recorded Russian command “Закрой дверь.”, no devices.
@@ -171,7 +186,34 @@ No game session was created for that build. A byte-identical input
 (`31d982bd3506`) exposed Windows pacing drift in the standalone check.
 After the fix the rebuilt adapter `8c6d0bb6b77e` passed the export and
 version checks. The [standalone replay](../../../../adapter-voice/tests/README.md)
-passed with the updated sources. Neither newer DLL has a game result.
+passed with the updated sources. Neither of those exact DLLs was launched.
+
+### Rebuilt game checks on 2026-12-27 (UTC)
+
+The managed runner from Skyrim Autotest `845ec7e` (0.6.0a7) used
+`--queue-timeout 5400 --launch-attempts 1` and DevBench 1.43.0.
+The same 67.968 s recording ran on SE 1.7.104.0 in QASmoke and VR
+1.4.15.0 in RealmLorkhan with the virtual file driver.
+
+| Revision | Adapter SHA-256 prefix | Game | Papyrus | Model completion for turns 1 and 2 |
+|---|---|---|---:|---:|
+| `bd81780` | `3e1d273f6fd2` | SE | 32 ms | 2252 / 2226 ms |
+| `bd81780` | `3e1d273f6fd2` | VR | 30 ms | 3326 / 2728 ms |
+| `7feb27f` | `f8db089aab66` | SE | 32 ms | 2730 / 3039 ms |
+| `7feb27f` | `f8db089aab66` | VR | 29 ms | 3007 / 2809 ms |
+
+Each run used all 1,087,488 samples. Four passes lost no samples.
+The probe produced text and no command. Both door commands received
+distinct IDs 1 and 2 and went to `DemoGreedy` at vocabulary score 1.0.
+All four runs passed with one attempt each, normal exit 0, successful
+restoration, no restoration errors, unchanged original saves and closed
+tickets. No physical audio endpoint was used.
+
+The second pair included the reply ownership fix `d12b403` and the
+offline build with the shared SDK and nlohmann/json 3.12.0. The verifier
+matched all 38 staged inputs to each launch. The 37 speech files matched
+across editions. The bridge, Whisper shim and child SHA-256 prefixes were
+`1224b629d24f`, `807ec0060f8a` and `a7f7308e4b0c`, respectively.
 
 ## Source
 
