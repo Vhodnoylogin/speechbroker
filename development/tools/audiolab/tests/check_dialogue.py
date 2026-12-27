@@ -3,8 +3,10 @@ import argparse
 import hashlib
 from pathlib import Path
 import shutil
+import statistics
 import sys
 import tempfile
+import time
 
 LAB = Path(__file__).resolve().parents[1]
 
@@ -14,12 +16,158 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
+def followups(session, worker, folder, terminal):
+    """Continue after a cut without issuing a game command or playing audio."""
+    text = "Продолжим текстом."
+    first = session.submit("text-after-cut", text=text)
+    duplicate = session.submit("text-after-cut", text=text)
+    check(duplicate["duplicate"] and first["commandId"] == duplicate["commandId"],
+          "Retry created a new text turn")
+    turn = session.take()
+    check(turn["kind"] == "text" and turn["text"] == text and turn["commandId"] == first["commandId"],
+          "Text follow-up was not delivered")
+
+    def close(item):
+        reply = "Сообщение принято."
+        answer = session.reply(item["commandId"], item["claimId"], reply, True)
+        check(answer["actionId"] is None, "Dialogue-only response issued a game action")
+        output = terminal()
+        received = session.receive(item["commandId"], 0, stream=output)
+        check(received["status"] == "displayed" and output.getvalue().count(reply) == 1,
+              "Follow-up answer was not displayed exactly once")
+        check(session.take()["status"] == "waiting", "Duplicate follow-up")
+
+    close(turn)
+    # The same imperative recording can represent two different user turns.
+    # Neither the waveform nor the recognized text is an execution request.
+    take = folder / "повтор.wav"
+    shutil.copyfile(LAB / "takes/door-closed.wav", take)
+    digest = hashlib.sha256(take.read_bytes()).hexdigest()
+    ids = {turn["commandId"]}
+    for event in ("door-first", "door-second"):
+        ack = session.submit(event, worker=worker, wav=take)
+        item = session.take()
+        check(not ack["duplicate"] and item["commandId"] == ack["commandId"]
+              and item["commandId"] not in ids, "Distinct utterances were merged")
+        ids.add(item["commandId"])
+        check(item["kind"] == "asr.final" and item["text"].casefold().strip(".!? ") == "закрой дверь"
+              and item["metadata"]["wavSha256"] == digest, "Recorded turn lost its text or origin")
+        close(item)
+
+
+def measure_client(worker, welcome, folder):
+    """Wall time at the Autotest client, after warmup, without submitting dialogue."""
+    elapsed = []
+    duration_ms = 0
+    for name in ("address", "door-closed", "command-question", "noisy-door",
+                 "mentioned", "two-commands", "long-command"):
+        # Autotest accepts only external audio. Copy before starting the clock.
+        take = folder / (name + ".wav")
+        shutil.copyfile(LAB / "takes" / take.name, take)
+        start = time.perf_counter()
+        result = worker.transcribe(take)
+        elapsed.append((time.perf_counter() - start) * 1000)
+        take.unlink()
+        check(result["final"] and result["audioMs"] > 0, "Missing measured final for " + name)
+        duration_ms += result["audioMs"]
+    print(f"{welcome['model']} on {welcome['device']}, warmup {welcome['elapsedMs']} ms, "
+          f"{len(elapsed)} recordings, {duration_ms} ms of audio, "
+          f"median {statistics.median(elapsed):.0f} ms, max {max(elapsed):.0f} ms, "
+          f"real-time factor {sum(elapsed) / duration_ms:.2f}")
+
+
+def simulated_turns(args):
+    """Use normal subprocess pipes, a disposable bus and an in-memory audio driver."""
+    from test_owner_attach import OwnerAttachTests
+    from test_owner_text import Terminal
+    from skyrim_autotest.dialogue import Dialogue
+    from skyrim_autotest.speech_broker import Broker, VoiceError
+
+    wrapper = Path(__file__).resolve().parent / "loopback"
+    with tempfile.TemporaryDirectory() as folder:
+        lock = Path(folder) / "listen.lock"
+        with Broker(wrapper, python=Path(sys.executable), config=args.config.resolve(), lock=lock) as worker:
+            endpoints = worker.devices()
+            source, = endpoints["inputs"]
+            sink, = endpoints["outputs"]
+            check(source["name"] == sink["name"] == "Speech Broker memory test [Windows WASAPI]",
+                  "Expected only the test driver")
+            ready = worker.warmup()
+            check(ready["asr"] and ready["tts"], "Missing local voice models")
+            question = "Проверка связи."
+            reply = "Пожалуйста, повтори вопрос."
+
+            def play(text, seconds):
+                return worker.render(text, voice=args.voice, output_id=sink["id"], seconds=seconds)
+
+            # Fill the simulated input once, before starting the short-lived session.
+            check(play(question, 60)["played"] and not lock.exists(), "Test recording unavailable")
+            fixture = OwnerAttachTests()
+            try:
+                fixture.setUp()
+                session = Dialogue(fixture.directory, agent=fixture.ingress["binding"])
+                lock.write_bytes(b"other listener")
+                try:
+                    session.submit("busy", worker=worker, input_id=source["id"])
+                except VoiceError as error:
+                    check(error.code == "busy", "Busy input was not respected")
+                else:
+                    raise RuntimeError("Audio captured while busy")
+                check(lock.read_bytes() == b"other listener" and session.take()["status"] == "waiting",
+                      "Lost another listener's lock or submitted a busy turn")
+                lock.unlink()
+                session.submit("fallback", text="Продолжим текстом.")
+                typed = session.take()
+                check(typed["kind"] == "text", "Text fallback after busy failed")
+                session.reply(typed["commandId"], typed["claimId"], "Да.", True)
+                check(session.receive(typed["commandId"], 0, stream=Terminal())["status"] == "displayed",
+                      "Text fallback was not displayed")
+
+                def listen():
+                    return session.submit("memory", worker=worker, input_id=source["id"], speech=True)
+
+                ack = listen()
+                try:
+                    listen()
+                except FileExistsError:
+                    pass
+                else:
+                    raise RuntimeError("Capture retried for the same event")
+                item = session.take()
+                meta = item["metadata"]
+                check(item["commandId"] == ack["commandId"] and item["kind"] == "asr.final"
+                      and item["text"].casefold().strip(".!? ") == question.casefold().strip(".!? ")
+                      and meta["provider"] == "speech-broker-v1" and meta["utteranceId"]
+                      and 500 < meta["startMs"] < meta["endMs"] <= meta["audioMs"]
+                      and not lock.exists(), "Voice turn or timing lost")
+                key = item["commandId"]
+                answer = session.reply(key, item["claimId"], reply, True)
+                check(answer["actionId"] is None, "Speech triggered a game action")
+                receipt = session.receive(key, 0, render=play)
+                check(receipt["status"] == "played" and receipt["ownerHeard"] == "unconfirmed",
+                      "Playback must not imply that the player heard the reply")
+                check(session.receive(key, 0, render=play)["status"] == "already-delivered"
+                      and session.take()["status"] == "waiting", "Repeated speech or delivery")
+                check(fixture.bus.next(fixture.executor, fixture.executor_binding)["command"] is None,
+                      "Speech reached the game executor")
+            finally:
+                fixture.doCleanups()
+            # An explicit test read, after the simulated dialogue is closed.
+            heard = worker.listen(source["id"])
+            check(heard["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? ")
+                  and not lock.exists(), "Looped response did not match the reply")
+            print(f"PASS {ready['model']} simulated endpoints via v1, busy to text to voice, "
+                  "one capture and one answer, hearing unconfirmed, no game action")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--autotest", type=Path, required=True,
                         help="Trusted Skyrim Autotest source checkout with the Polygon dialogue tests")
     parser.add_argument("--config", type=Path, default=LAB / "audio.json")
     parser.add_argument("--voice", default="ru_RU-irina-medium")
+    parser.add_argument("--measure", action="store_true", help="Also time seven local WAVs via the warm client")
+    parser.add_argument("--loopback", action="store_true", help="Also exercise simulated endpoints over v1")
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
     sys.path[:0] = [str(common / "main"), str(common / "test/tests")]
@@ -32,6 +180,8 @@ def main():
             LAB, python=Path(sys.executable), config=args.config.resolve()) as worker:
         welcome = worker.warmup()
         check(welcome["asr"] and welcome["tts"], "Both local models required")
+        if args.measure:
+            measure_client(worker, welcome, Path(folder))
         question = Path(folder) / "вопрос.wav"
         answer = Path(folder) / "ответ.wav"
         audio = worker.render("Проверка связи.", voice=args.voice, wav=question)
@@ -68,9 +218,6 @@ def main():
                   "File delivery was not acknowledged correctly")
             check(session.receive(cmd, 0, render=render)["status"] == "already-delivered"
                   and rendered == [reply], "Repeated or altered synthesis")
-            check(worker.transcribe(answer)["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? "),
-                  "Spoken response mismatch")
-
             cut = Path(folder) / "cut.wav"
             shutil.copyfile(LAB / "takes/door-unfinished.wav", cut)
             try:
@@ -80,12 +227,34 @@ def main():
             else:
                 raise RuntimeError("Cut speech submitted")
             check(session.take()["status"] == "waiting", "Spurious message")
+            # A conventional reader can silently use just the first data
+            # chunk. The worker must refuse the whole ambiguous recording.
+            split = Path(folder) / "split.wav"
+            wav = question.read_bytes()
+            check(wav[36:40] == b"data", "Unexpected synthesis header")
+            payload = wav[8:] + wav[36:]
+            split.write_bytes(b"RIFF" + len(payload).to_bytes(4, "little") + payload)
+            try:
+                session.submit("wav-split", worker=worker, wav=split)
+            except VoiceError as error:
+                check(error.code == "invalid_request", "Unexpected error for split recording")
+            else:
+                raise RuntimeError("Partial recording submitted")
+            check(session.take()["status"] == "waiting", "Partial message reached the dialogue")
+            followups(session, worker, Path(folder), Terminal)
             check(fixture.bus.next(fixture.executor, fixture.executor_binding)["command"] is None,
                   "A transcript reached the game executor")
-            print(f"PASS {welcome['device']} dialogue, no replay or game command, cut rejected, "
-                  f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
         finally:
             fixture.doCleanups()
+        # Auditing the synthesized answer is not part of the conversation.
+        # Keep the test fixture's original 30-second session for player turns.
+        check(worker.transcribe(answer)["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? "),
+              "Spoken response mismatch")
+        print(f"PASS {welcome['model']} {welcome['device']} dialogue, cut and split refused, text recovery, "
+              "two recorded turns, no replay or game command, "
+              f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
+    if args.loopback:
+        simulated_turns(args)
 
 
 if __name__ == "__main__":

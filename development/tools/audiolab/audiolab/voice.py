@@ -1,9 +1,11 @@
 """Single-turn voice operations for a local client. No game or chat access."""
+from contextlib import nullcontext
 from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import time
 import wave
 
@@ -55,20 +57,56 @@ def model_path(path):
     return path.resolve()
 
 
+def pcm_payload(data):
+    # wave.open rounds bit depths up to whole bytes and stops at the first
+    # data chunk. A partial recording must never become a final utterance.
+    require(len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+            and int.from_bytes(data[4:8], "little") == len(data) - 8, "Invalid WAV container")
+    offset = 12
+    formatted = False
+    pcm = None
+    while offset < len(data):
+        require(offset + 8 <= len(data), "Truncated WAV header")
+        kind, size = struct.unpack_from("<4sI", data, offset)
+        start = offset + 8
+        offset = start + size + (size & 1)
+        require(offset <= len(data), "Truncated WAV chunk")
+        if kind == b"fmt ":
+            require(not formatted and size >= 16, "Invalid WAV format chunk")
+            tag, *params = struct.unpack_from("<HHIIHH", data, start)
+            require(params == [1, RATE, 2 * RATE, 2, 16], "Expected PCM16 mono 16 kHz")
+            if tag == 0xfffe:  # WAVE_FORMAT_EXTENSIBLE with KSDATAFORMAT_SUBTYPE_PCM
+                require(size >= 40 and struct.unpack_from("<HH", data, start + 16) == (22, 16)
+                        and data[start + 24:start + 40] == bytes.fromhex("01000000 0000 1000 8000 00aa00389b71"),
+                        "Expected extensible PCM16")
+            else:
+                require(tag == 1, "Expected uncompressed PCM")
+            formatted = True
+        elif kind == b"data":
+            require(formatted and pcm is None and 0 < size <= 2 * RATE * MAX_SECONDS and size % 2 == 0,
+                    "Expected one aligned PCM chunk up to 120 seconds")
+            pcm = memoryview(data)[start:start + size]
+    require(pcm is not None, "Missing PCM")
+    return pcm
+
+
 def read_pcm(path):
     import numpy as np
 
     try:
-        require(path.is_file() and path.stat().st_size <= 4 * 1024 * 1024, "WAV unavailable or too large")
-        with wave.open(str(path), "rb") as source:
-            frames = source.getnframes()
-            require((source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, RATE)
-                    and 0 < frames <= RATE * MAX_SECONDS, "Expected PCM16 mono 16 kHz, up to 120 seconds")
-            raw = source.readframes(frames + 1)
-            require(len(raw) == frames * 2, "Truncated or misaligned PCM")
-    except (OSError, EOFError, wave.Error, ValueError) as exc:
+        limit = 4 * 1024 * 1024
+        require(path.is_file(), "WAV unavailable")
+        with path.open("rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            require(0 < size <= limit, "Empty or oversized WAV")
+            # A short utterance should not allocate the full input limit.
+            data = source.read(size + 1)
+            require(len(data) == size, "WAV changed during read")
+    except OSError as exc:
         raise VoiceError("invalid_request", "Cannot read PCM WAV") from exc
-    return np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
+    samples = np.frombuffer(pcm_payload(data), dtype="<i2").astype("float32")
+    samples *= 1.0 / 32768
+    return samples
 
 
 def write_pcm(path, pcm):
@@ -93,10 +131,17 @@ def transcript(key, answer, pcm, offset=0):
         raise VoiceError("model_error", "Recognition failed")
     duration = offset + (len(pcm) * 1000 + RATE - 1) // RATE
     segments = []
+    spoken = None
     for fragment in answer.fragments:
+        if not isinstance(fragment.text, str):
+            raise VoiceError("model_error", "Invalid recognition text")
         text = fragment.text.strip()
         if not text:
             continue
+        if (not text.isprintable() or type(fragment.start_ms) is not int or type(fragment.end_ms) is not int
+                or not all(type(value) in (int, float) and 0 <= value <= 1
+                           for value in (fragment.score, fragment.no_speech_prob))):
+            raise VoiceError("model_error", "Invalid recognition segment")
         start = max(offset + fragment.start_ms, segments[-1]["endMs"] if segments else offset)
         end = min(duration, offset + fragment.end_ms)
         if start >= end:
@@ -104,6 +149,7 @@ def transcript(key, answer, pcm, offset=0):
         segments.append({"startMs": start, "endMs": end, "text": text,
                          "score": round(fragment.score, 4),
                          "noSpeechProb": round(fragment.no_speech_prob, 4)})
+        spoken = fragment
     text = " ".join(row["text"] for row in segments)
     if not any(c.isalnum() for c in text) or re.fullmatch(r"(?:\[[^\]]*\]|\([^)]*\)|\s)+", text):
         raise VoiceError("no_speech", "No reliable speech detected")
@@ -119,7 +165,7 @@ def transcript(key, answer, pcm, offset=0):
     span.add(track_f0(pcm, RATE))
     last = pcm[(tail["startMs"] - offset) * RATE // 1000:(tail["endMs"] - offset) * RATE // 1000]
     fall = terminal_fall(last, RATE, span)
-    complete = CompletenessJudge().judge(answer.fragments[-1], False, after, fall)
+    complete = CompletenessJudge().judge(spoken, False, after, fall)
     return {"utteranceId": key, "text": text, "language": "ru", "final": True,
             "startMs": segments[0]["startMs"], "endMs": segments[-1]["endMs"],
             "audioMs": duration, "segments": segments, "completeness": round(complete, 4),
@@ -138,7 +184,9 @@ class Voice:
             data = json.loads(config.read_text(encoding="utf-8-sig"))
             self.threshold = data.get("workerThreshold", 120)
             self.pause_ms = data.get("workerPauseMs", 1600)
-            if (type(self.threshold) is not int or not 1 <= self.threshold <= 32768
+            self.cpu_threads = data.get("workerCpuThreads", 0)
+            if (type(self.cpu_threads) is not int or not 0 <= self.cpu_threads <= (os.cpu_count() or 1)
+                    or type(self.threshold) is not int or not 1 <= self.threshold <= 32768
                     or type(self.pause_ms) is not int or not 400 <= self.pause_ms <= 5000):
                 raise ValueError()
             self.model = data.get("workerModel", "whisper-small")
@@ -211,7 +259,7 @@ class Voice:
                 if self.device == "cuda":
                     from .engine.cuda import add_cuda_dlls
                     add_cuda_dlls()
-                adapter.start()
+                adapter.start(cpu_threads=self.cpu_threads if self.device == "cpu" else 0)
             except Exception as exc:
                 raise VoiceError("model_error", "Cannot load local speech model") from exc
             self.recognizer = adapter
@@ -279,11 +327,13 @@ class Voice:
                 require(type(args["maxMs"]) is int and 500 <= args["maxMs"] <= MAX_SECONDS * 1000)
                 if not self.lock:
                     raise VoiceError("unavailable", "Shared listener lock required")
-                # A broken local ASR installation must fail before capture.
-                self.load_asr()
-                check_time(deadline)
-                pcm, offset = voice_io.listen(key, self.lock, args["inputId"], args["maxMs"],
-                                             deadline, self.threshold, self.pause_ms)
+                # A busy device rejects the turn before model startup. Never
+                # let an old request take a slot freed during a slow load.
+                with voice_io.exclusive_audio(self.lock, key):
+                    self.load_asr()
+                    check_time(deadline)
+                    pcm, offset = voice_io.listen_reserved(args["inputId"], args["maxMs"],
+                                                           deadline, self.threshold, self.pause_ms)
             else:
                 pcm, offset = read_pcm(path), 0
             return self.recognize(key, pcm, offset, deadline)
@@ -295,11 +345,13 @@ class Voice:
         require(args["voice"] in status["voices"], "Unknown voice")
         if op == "speak" and not self.lock:
             raise VoiceError("unavailable", "Shared listener lock required")
-        pcm = self.render(text, deadline)
-        check_time(deadline)
-        result = {"audioMs": (len(pcm) * 1000 + RATE - 1) // RATE, "sampleRate": RATE}
-        if op == "synthesize":
-            write_pcm(path, pcm)
-            return {**result, "wav": args["wav"]}
-        voice_io.play(key, args["outputId"], pcm, self.lock, deadline)
-        return {**result, "played": True, "outputId": args["outputId"]}
+        reservation = voice_io.exclusive_audio(self.lock, key) if op == "speak" else nullcontext()
+        with reservation:
+            pcm = self.render(text, deadline)
+            check_time(deadline)
+            result = {"audioMs": (len(pcm) * 1000 + RATE - 1) // RATE, "sampleRate": RATE}
+            if op == "synthesize":
+                write_pcm(path, pcm)
+                return {**result, "wav": args["wav"]}
+            voice_io.play_reserved(args["outputId"], pcm, deadline)
+            return {**result, "played": True, "outputId": args["outputId"]}

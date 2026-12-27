@@ -48,12 +48,26 @@ other software you execute.
   "models": {"whisper-small": {"weights": "small", "language": "ru"}},
   "workerModel": "whisper-small",
   "workerDevice": "cpu",
+  "workerCpuThreads": 0,
   "workerThreshold": 120,
   "workerPauseMs": 1600
 }
 ```
 
-The default is small, CPU int8. To use a compatible NVIDIA system, install
+The default is small, CPU int8. Set `workerCpuThreads` to a positive number
+of logical CPUs available on the machine to select the CTranslate2 thread
+count for this worker. Leave it at zero or omit it for the library default.
+The setting affects CPU recognition only and leaves other processes and
+Piper unchanged. Use `check_dialogue.py --measure` before choosing a value
+on hardware shared with the game.
+
+For CPU Turbo, select `"workerModel": "whisper-turbo"` and put
+`"whisper-turbo": {"weights": "large-v3-turbo", "language": "ru"}` in
+`models`. Supply the corresponding CTranslate2 files, including
+`preprocessor_config.json` and `vocabulary.json`, in that model's directory.
+See the [local comparison](../tests/README.md) for accuracy and timing.
+
+To use a compatible NVIDIA system, install
 `requirements.txt` in that environment, select `workerDevice` = `cuda` and
 optionally set `workerModel` to the configured `whisper-turbo` entry with its
 own local weights. The worker uses float16 there. Benchmark settings for the
@@ -63,15 +77,23 @@ studio remain independent. No automatic fallback changes the selected device.
 
 From the same shell and checkout, use Skyrim Autotest sources containing
 `polygon`. This is the worker directory passed to `--broker`. The first two
-commands write no audio. The last uses a fresh private file outside Git.
-Keep or delete that file according to your local retention policy.
+commands write no audio. The last uses a fresh file under the workspace's
+`Local` directory and deletes it after inspection. Set temporary storage
+on the work drive in the test shell.
 
 ```powershell
 $runner = (Resolve-Path ..\skyrim-autotest\development\tools\build\run.py).Path
-$wav = Join-Path ([IO.Path]::GetTempPath()) ("voice-" + [guid]::NewGuid() + ".wav")
+$scratch = (Resolve-Path ..\..\Local).Path
+$env:TEMP = $env:TMP = $env:TMPDIR = $scratch
+$wav = Join-Path $scratch ("voice-" + [guid]::NewGuid() + ".wav")
 python -IB -X utf8 $runner polygon status --broker $lab
 python -IB -X utf8 $runner polygon warmup --broker $lab
-python -IB -X utf8 $runner polygon self-test --broker $lab --wav $wav
+try {
+    python -IB -X utf8 $runner polygon self-test --broker $lab --wav $wav
+    if ($LASTEXITCODE) { throw 'Voice self-test failed' }
+} finally {
+    if (Test-Path -LiteralPath $wav -PathType Leaf) { Remove-Item -LiteralPath $wav }
+}
 ```
 
 `status` checks module and file presence. `warmup` exercises the selected
@@ -82,9 +104,11 @@ is a real recognition difference. Do not rewrite the decoded text to force a pas
 For repeatable development checks, run the following from the same checkout.
 The optional integration checks use the local weights and the Audiolab WAVs
 materialized by Git LFS. The last one uses a trusted Autotest test fixture,
-a disposable SQLite channel and a filesystem supporting hard links. It checks
-one spoken turn, a clarification delivered to text and WAV, duplicate delivery
-and a cut input. It never attaches to a real session.
+a disposable SQLite channel and the test fixture's storage backend. It checks
+the synthesized question and answer, rejection of clipped or split input, recovery by
+text, duplicate delivery and two separate commands from the same recording.
+The test checks that the executor received no game commands. It never
+attaches to a real session.
 
 ```powershell
 & $python -IB -X utf8 -m unittest discover -s "$lab\tests"
@@ -92,12 +116,41 @@ and a cut input. It never attaches to a real session.
 & $python -IB -X utf8 "$lab\tests\check_dialogue.py" --autotest ..\skyrim-autotest
 ```
 
-`--loopback` substitutes an in-memory audio driver before loading the worker.
+Use `--corpus` instead of `--takes` for the full reference set. The test
+still requires the labeled complete phrases to produce finals, clipped speech
+to return `incomplete` and silence to return `no_speech`. It checks that
+the worker rejects the original 22.05 kHz files before using Audiolab's
+reader to resample them in a temporary directory. Source WAVs remain unchanged.
+
+The report separates recordings from synthesis. It counts exact matches
+with Audiolab's case and punctuation normalization. Word error rate (WER)
+is the sum of word edits divided by the sum of reference word counts.
+A refused unlabeled phrase counts as missing words. Clipped and silent
+cases never contribute to WER. These figures describe this set of takes
+and do not measure recognition accuracy on a player's microphone.
+
+Add `--measure` to `check_dialogue.py` to time seven recorded phrases
+through the warmed Autotest client before opening the test session.
+The reported real-time factor divides total transcription time by total
+audio length. It includes local client checks and transfer, excludes WAV
+copying and warmup, and does not include player pauses or game actions.
+Both scripts accept `--config` to check another installed model.
+
+For a full client check, add `--loopback` to `check_dialogue.py`. A separate
+test process substitutes an in-memory driver before importing the provider.
+It exercises the real client, protocol, speech models and disposable
+dialogue channel. A competing listener forces a text turn. A new voice
+turn then goes through simulated input and output. Repeated capture and
+delivery are blocked. The simulated playback acknowledges delivery only.
+
+In `check_voice_offline.py`, `--loopback` substitutes an in-memory audio driver.
 It sends real Piper output through simulated stereo playback and mono capture at
-44.1 and 48 kHz, then checks the transcript and timing. Run while the shared
+11.025, 44.1 and 48 kHz, then checks the transcript and timing. Run while the shared
 audio reservation is free. Add `--lease-probe <path-to-voice-capture-control.exe>`
-to check mutual exclusion against the Voice Adapter test executable during
-each stream and release after close. Neither side opens an audio endpoint.
+to check mutual exclusion in both directions. The native test process
+holds its reservation during competing worker requests, then the worker
+holds its own during each simulated stream. Both release on close.
+Neither side opens an audio endpoint.
 
 ## Live audio and coexistence
 
@@ -115,9 +168,11 @@ such as “Стоп” can be misheard.
   PCM16 units. The closing pause is configurable from 400 to 5000 ms.
 * Use the same absolute `--listen-lock` for all live clients, including legacy
   listeners. Autotest defaults to `%LOCALAPPDATA%\Skyrim Autotest\voice\listen.lock`.
-  Recording and playback both use create-only access. An existing lock means
-  `busy`, even for an old PID. On Windows the worker's own file is removed
-  on last close, including forced process exit.
+  Live requests reserve audio before ASR startup or rendering. An existing
+  lock means `busy`, even for an old PID. A rejected request cannot later
+  start playing as the device becomes free. File transcription and synthesis
+  remain available while live audio is reserved. On Windows the worker's
+  own file is removed on last close, including forced process exit.
 * This version of the game Voice Adapter and the worker also reserve
   `Local\SpeechBroker.Audio.v1` in the Windows session. File input stays
   independent. Older DLLs have no such interlock. Pause in **SpeechBroker →
@@ -140,7 +195,7 @@ at most 65,536 bytes each including LF. EOF exits. Diagnostics go to stderr.
 Never put secrets or raw transcripts into diagnostic logs.
 
 ```json
-{"version":1,"id":"t1","op":"transcribe","timeoutMs":90000,"args":{"wav":"C:/Private/player.wav"}}
+{"version":1,"id":"t1","op":"transcribe","timeoutMs":90000,"args":{"wav":"D:/Private/player.wav"}}
 ```
 
 Use a fresh 1–96 character ID from `[A-Za-z0-9._:-]` per process and an
@@ -163,6 +218,10 @@ a null ID. Operations accept exactly the fields below.
 | `listen` | `inputId, maxMs` | One final utterance, capture limit 500–120000 ms |
 
 Use absolute local WAV paths, mono PCM16 at 16 kHz, up to 120 seconds.
+The RIFF size must match the file. Use one format chunk and one complete
+data chunk. PCM and WAVE_FORMAT_EXTENSIBLE PCM16 with valid framing are
+accepted, including padded metadata. Malformed sizes, inconsistent sample
+layout or a second data chunk fail before recognition.
 Synthesis accepts 1–500 printable characters with a voice from `status`.
 The worker disables Piper duration and generator noise for repeatable checks
 and leaves 160 ms before speech and 400 ms after it.
@@ -171,11 +230,15 @@ An utterance has `utteranceId` equal to the request ID, `language: "ru"`,
 `final: true`, `audioMs`, `startMs`, `endMs`, `text` and ordered `segments`.
 Each segment carries `text`, `startMs`, `endMs`, `score` and `noSpeechProb`.
 Join segment text with one space. Timing refers to the original audio,
-including any discarded wait before microphone onset. Segment scores,
+including any discarded wait before microphone onset. While waiting for
+speech, capture retains only 300 ms of pre-roll and three 20 ms blocks for
+onset confirmation. Reads follow cumulative sample positions so a fractional
+number of samples per block does not cause drift. Segment scores,
 `completeness` and nullable `terminalFall` are estimates. A recording can
 be syntactically unfinished despite a closing pause. The worker rejects a
 missing closing pause at the live limit and checks for words aligned to an
-energetic cut at the end of a WAV.
+energetic cut at the end of a WAV. Blank trailing fragments do not enter the
+completeness estimate. A malformed model segment fails the whole request.
 
 Handle `no_speech` and `incomplete` as requests for another turn.
 Other codes are `invalid_request`, `unavailable`, `busy`, `timeout`,

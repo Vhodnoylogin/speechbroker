@@ -77,7 +77,7 @@ def serve(reader, writer, voice):
             line = json.dumps(reply, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
             if len(line) >= MAX_LINE:
                 raise ValueError()
-        except ValueError:
+        except (ValueError, TypeError, RecursionError):
             line = json.dumps(failure(reply["id"], "internal_error", "Invalid or oversized result")).encode()
         writer.write(line + b"\n")
         writer.flush()

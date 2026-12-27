@@ -1,4 +1,5 @@
 """Explicit endpoint I/O for the half-duplex voice worker only."""
+from collections import deque
 from contextlib import contextmanager
 import hashlib
 import json
@@ -116,21 +117,20 @@ def stream_for(device, inputs):
         stream.close(ignore_errors=False)
 
 
-def play(key, output_id, pcm, lock, deadline):
+def play_reserved(output_id, pcm, deadline):
     """Exactly one playback attempt. Never retry an uncertain partial write."""
     try:
         import numpy as np
         from .playback import Player
-        with exclusive_audio(lock, key):
-            target = select(output_id, False)
-            data = Player._resample(pcm, target.default_rate)
-            if target.channels >= 2:
-                data = np.repeat(data[:, None], 2, axis=1)
+        target = select(output_id, False)
+        data = Player._resample(pcm, target.default_rate)
+        if target.channels >= 2:
+            data = np.repeat(data[:, None], 2, axis=1)
+        check_time(deadline, len(pcm) / RATE)
+        with stream_for(target, False) as stream:
             check_time(deadline, len(pcm) / RATE)
-            with stream_for(target, False) as stream:
-                check_time(deadline, len(pcm) / RATE)
-                if stream.write(data):
-                    raise VoiceError("device_error", "Playback underflow")
+            if stream.write(data):
+                raise VoiceError("device_error", "Playback underflow")
     except VoiceError:
         raise
     except Exception as exc:
@@ -142,47 +142,58 @@ def record(stream, rate, max_ms, deadline, threshold, pause_ms):
     import numpy as np
     from .capture import to_16k
 
-    frames = round(rate * BLOCK_MS / 1000)
+    # Before onset, retain only the pre-roll and the blocks needed to confirm
+    # speech. Do not keep a long idle conversation in memory.
+    history = deque(maxlen=300 // BLOCK_MS + 3)
     blocks = []
-    first = last = None
+    last = None
     onset = 0
+    samples_read = 0
     limit = time.monotonic() + max_ms / 1000
     for n in range(max_ms // BLOCK_MS):
         check_time(deadline)
         if time.monotonic() >= limit:
             break
+        # Round the cumulative boundary, never an individual block. For
+        # example 11025 Hz alternates 221 and 220 frames per 20 ms.
+        boundary = ((n + 1) * rate * BLOCK_MS + 500) // 1000
+        frames = boundary - samples_read
+        samples_read = boundary
         data, overflow = stream.read(frames)
         if overflow or len(data) != frames or not np.isfinite(data).all():
             raise VoiceError("device_error", "Capture gap or invalid input")
         block = data[:, 0].copy()
-        blocks.append(block)
-        rms = float(np.sqrt(np.mean(block * block))) * 32768
-        if rms >= threshold:
-            onset += 1
-            if first is None:
-                # Do not let a single key click consume the turn. Preserve the
-                # sound that led up to confirmed onset, including soft consonants.
-                if onset < 3:
-                    continue
-                first = n - onset + 1
-            last = n
+        loud = float(np.sqrt(np.mean(block * block))) * 32768 >= threshold
+        if last is None:
+            history.append(block)
+            onset = onset + 1 if loud else 0
+            if onset < 3:
+                continue
+            begin = n + 1 - len(history)
+            blocks.extend(history)
+            history.clear()
         else:
-            onset = 0
-            if last is not None and (n - last) * BLOCK_MS >= pause_ms:
-                begin = max(0, first - 300 // BLOCK_MS)
-                return to_16k(np.concatenate(blocks[begin:]), rate), begin * BLOCK_MS
-    if first is None:
+            blocks.append(block)
+        if loud:
+            last = n
+        elif (n - last) * BLOCK_MS >= pause_ms:
+            pcm = to_16k(np.concatenate(blocks), rate)
+            # Fractional input boundaries can round the resampled duration
+            # up by one sample. Keep audioMs within the original capture.
+            count = len(blocks) * BLOCK_MS * RATE // 1000
+            return pcm[:count], begin * BLOCK_MS
+    if last is None:
         raise VoiceError("no_speech", "No speech before capture limit")
     raise VoiceError("incomplete", "Capture ended before the closing pause")
 
 
-def listen(key, lock, input_id, max_ms, deadline, threshold, pause_ms):
+def listen_reserved(input_id, max_ms, deadline, threshold, pause_ms):
+    """Capture one turn under the caller's existing audio reservation."""
     try:
-        with exclusive_audio(lock, key):
-            device = select(input_id, True)
-            check_time(deadline)
-            with stream_for(device, True) as stream:
-                return record(stream, device.default_rate, max_ms, deadline, threshold, pause_ms)
+        device = select(input_id, True)
+        check_time(deadline)
+        with stream_for(device, True) as stream:
+            return record(stream, device.default_rate, max_ms, deadline, threshold, pause_ms)
     except VoiceError:
         raise
     except Exception as exc:

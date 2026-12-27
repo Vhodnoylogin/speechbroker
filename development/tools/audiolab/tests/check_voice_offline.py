@@ -1,5 +1,6 @@
 """Real local model and protocol checks. No network or device operations."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 
@@ -33,6 +35,40 @@ def labeled_takes():
     return selected
 
 
+def prepare_corpus(root, folder):
+    """Keep the v1 wire format strict. Convert only the test inputs that need it."""
+    from audiolab.files import RATE, SOURCE_LIVE, SOURCE_SYNTH, read_wav
+    from audiolab.voice import write_pcm
+
+    samples = {}
+    sources = {SOURCE_LIVE: "recorded", SOURCE_SYNTH: "synthetic"}
+    for path in sorted(root.glob("*.wav")):
+        check(path.stat().st_size > 256, "Materialize Git LFS take " + path.stem)
+        reference = path.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
+        source = path.with_suffix(".src").read_text(encoding="utf-8-sig").strip()
+        check(source in sources, "Unknown source for " + path.stem)
+        with wave.open(str(path), "rb") as wav:
+            check(wav.getsampwidth() == 2, "Expected PCM16 in " + path.stem)
+            convert = wav.getframerate() != RATE or wav.getnchannels() != 1
+        prepared = path
+        if convert:
+            prepared = folder / f"take-{len(samples)}.wav"
+            write_pcm(prepared, read_wav(path))
+        samples[path] = prepared, sources[source], reference
+    check(samples, "Empty corpus")
+    return samples
+
+
+def measure(stats, reference, text):
+    """Missing finals count as deletions. Never print or store the transcript."""
+    from audiolab.calibrate import wer, words
+
+    count = len(words(reference))
+    check(count > 0, "Speech reference has no words")
+    errors = round(count * wer(reference, text))
+    stats.update(total=1, finals=int(bool(text)), exact=int(errors == 0), words=count, errors=errors)
+
+
 def exercise(args, folder):
     jobs = []
 
@@ -50,12 +86,17 @@ def exercise(args, folder):
         target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         target.writeframes(bytes(32000))
     quiet = request("transcribe", wav=str(silence))
-    takes = labeled_takes() if args.takes else {}
-    cases = {request("transcribe", wav=str(p)): (p.stem, finished) for p, finished in takes.items()}
+    takes = labeled_takes() if args.takes or args.corpus else {}
+    samples = (prepare_corpus(LAB / "takes", folder) if args.corpus
+               else {p: (p, None, None) for p in takes})
+    check(takes.keys() <= samples.keys(), "Missing labeled takes")
+    rejected = [request("transcribe", wav=str(p)) for p, (wav, _, _) in samples.items() if p != wav]
+    cases = {request("transcribe", wav=str(wav)): (p, source, reference)
+             for p, (wav, source, reference) in samples.items()}
     wire = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in jobs).encode("utf-8")
     result = subprocess.run([sys.executable, "-IB", "-X", "utf8", str(LAB / "voice_worker.py"),
                              "--config", str(args.config.resolve())], cwd=folder, input=wire,
-                            stdout=subprocess.PIPE, timeout=180 + 20 * len(takes), check=True)
+                            stdout=subprocess.PIPE, timeout=180 + 20 * len(samples), check=True)
     rows = [json.loads(raw) for raw in result.stdout.splitlines()]
     check(len(rows) == len(jobs), "Unexpected number of protocol lines")
     for i, row in enumerate(rows):
@@ -94,18 +135,77 @@ def exercise(args, folder):
     check(answer["text"].casefold().strip(".?! ") == PHRASE.casefold().strip(".?! ")
           and answer["audioMs"] == success(synth[0])["audioMs"], "Voice loop mismatch")
     failure(quiet, "no_speech")
-    for i, (name, complete) in cases.items():
+    for i in rejected:
+        failure(i, "invalid_request")
+    totals = {}
+    silence_count = 0
+    for i, (path, source, reference) in cases.items():
         try:
-            if complete:
-                utterance(i)
-            else:
+            complete = takes.get(path)
+            if complete is False:
                 failure(i, "incomplete")
+                continue
+            if reference == "":
+                check(complete is None, "Conflicting silence and speech labels")
+                failure(i, "no_speech")
+                silence_count += 1
+                continue
+            if complete or rows[i]["ok"]:
+                text = utterance(i)["text"]
+            else:
+                code = rows[i]["error"]["code"]
+                check(code in ("incomplete", "no_speech"), f"Unexpected refusal: {code}")
+                failure(i, code)
+                text = ""
+            if args.corpus:
+                measure(totals.setdefault(source, Counter()), reference, text)
         except RuntimeError as error:
-            raise RuntimeError(f"{name}: {error}") from error
+            raise RuntimeError(f"{path.stem}: {error}") from error
+    if args.corpus:
+        print(f"Corpus: {len(cases)} takes, {len(rejected)} converted, {silence_count} silent")
+        for source, stats in sorted(totals.items()):
+            print(f"{source}: {stats['exact']}/{stats['total']} exact, {stats['finals']} finals, "
+                  f"WER {stats['errors']}/{stats['words']} = {stats['errors'] / stats['words']:.1%}")
     print(f"PASS {ready['model']} on {ready['device']}, warmup {ready['elapsedMs']} ms, "
           f"voice loop {answer['audioMs']} ms, silence refused, "
           f"{sum(takes.values())} finished, {len(takes) - sum(takes.values())} cut, "
           f"WAV SHA256 {hashlib.sha256(paths[0].read_bytes()).hexdigest()}")
+
+
+def native_owner(executable, worker, fake, voice):
+    """Hold the real native lease while the worker attempts both live operations."""
+    from unittest.mock import patch
+    from audiolab.voice import VoiceError
+
+    with subprocess.Popen([executable, "--hold-lease"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as owner:
+        timer = threading.Timer(15, owner.kill)
+        timer.start()
+        try:
+            check(owner.stdout.readline().strip() == b"ready", "Native audio reservation unavailable")
+            with patch.object(worker, "load_asr") as load, patch.object(worker, "render") as render:
+                for op, fields in (("listen", dict(inputId="mic", maxMs=1000)),
+                                   ("speak", dict(outputId="out", voice=voice, text=PHRASE))):
+                    try:
+                        worker.perform("reserved-" + op, op, fields, time.monotonic() + 5)
+                    except VoiceError as error:
+                        check(error.code == "busy", f"Unexpected {op} failure while native audio is busy")
+                    else:
+                        raise RuntimeError(f"{op} accepted while native audio is busy")
+                load.assert_not_called()
+                render.assert_not_called()
+                fake.query_devices.assert_not_called()
+                fake.InputStream.assert_not_called()
+                fake.OutputStream.assert_not_called()
+            check(not worker.lock.exists(), "Competing worker left an audio lock")
+            owner.stdin.close()
+            check(owner.wait(timeout=5) == 0, "Native audio reservation failed to close")
+        finally:
+            if owner.poll() is None:
+                owner.kill()
+            timer.cancel()
+            timer.join()
+    print("PASS native owner rejects worker capture and playback before model or device access")
 
 
 def loopback(args, folder):
@@ -132,7 +232,9 @@ def loopback(args, folder):
         from audiolab.voice import Voice
 
         worker = Voice(args.config.resolve(), lock)
-        for rate in (44100, 48000):
+        if args.lease_probe:
+            native_owner(args.lease_probe, worker, fake, args.voice)
+        for rate in (11025, 44100, 48000):
             fake.reset_mock()
             fake.query_devices.return_value = [dict(name="Memory", hostapi=0, default_samplerate=rate,
                                                     max_input_channels=1, max_output_channels=2)]
@@ -156,14 +258,22 @@ def loopback(args, folder):
             # One short click, one second of lead-in and enough trailing silence
             # for the longest configurable closing pause.
             pcm = np.pad(samples[:, 0], (rate, 6 * rate))
-            frames = rate // 50
-            pcm[:frames] = 0.05
-            source.read.side_effect = ((pcm[i:i + frames, None], False) for i in range(0, len(pcm), frames))
+            pcm[:rate // 50] = 0.05
+            position = 0
+
+            def read(count):
+                nonlocal position
+                start = position
+                position += count
+                return pcm[start:position, None], False
+
+            source.read.side_effect = read
             heard = job("listen", inputId=endpoints["inputs"][0]["id"], maxMs=10000)
             source.close.assert_called_once()
             probe(False)
             check(heard["final"] and heard["text"].casefold().strip(".?! ") == PHRASE.casefold().strip(".?! ")
                   and 500 < heard["startMs"] < heard["endMs"] <= heard["audioMs"]
+                  and abs(1000 * position - rate * heard["audioMs"]) <= 500
                   and heard["audioMs"] == source.read.call_count * 20, "Loopback timing or text mismatch")
             print(f"PASS simulated {rate} Hz, {heard['audioMs']} ms captured, "
                   f"native lease {'checked' if args.lease_probe else 'skipped'}")
@@ -174,9 +284,12 @@ def main():
     parser.add_argument("--config", type=Path, default=LAB / "audio.json")
     parser.add_argument("--voice", default="ru_RU-irina-medium")
     parser.add_argument("--takes", action="store_true", help="Also check the labeled Audiolab WAVs")
+    parser.add_argument("--corpus", action="store_true", help="Measure all Audiolab takes (includes --takes)")
     parser.add_argument("--loopback", action="store_true", help="Also simulate live endpoints in memory")
     parser.add_argument("--lease-probe", type=Path, help="Voice Adapter voice-capture-control.exe (implies --loopback)")
     args = parser.parse_args()
+    if args.corpus:
+        sys.path.insert(0, str(LAB))
     with tempfile.TemporaryDirectory() as temp:
         exercise(args, Path(temp))
         if args.loopback or args.lease_probe:

@@ -1,0 +1,58 @@
+# Local voice checks
+
+See [worker setup and commands](../docs/voice-worker.md). Use the isolated
+worker and a disposable directory outside Git. No test here needs a game,
+microphone, speakers, a cloud service or a real conversation.
+
+## CPU comparison, 2026-12-27 UTC
+
+The 45 local [takes](../takes) include 34 recorded speech examples, four
+synthetic examples, six clipped phrases and one silence recording. The
+speech examples include difficult cases such as whispering, noise, English
+and rapid or hesitant speech. The table uses the 111 reference words in
+the 34 recordings. It excludes clips, silence and synthesis.
+
+| Model, CPU int8 | OMP_NUM_THREADS | Exact recordings | Word edits / words | Median / max request | Real-time factor | Dialogue in 30 s |
+|---|---:|---:|---:|---:|---:|---|
+| small | 3 | 21/34 | 26/111 | 1961 / 2218 ms | 0.81 | Passed |
+| large-v3-turbo | 3 | 25/34 | 14/111 | 7161 / 7321 ms | 2.93 | Timed out |
+| small | 6 | 21/34 | 25/111 | 1313 / 1491 ms | 0.54 | Passed |
+| large-v3-turbo | 6 | 25/34 | 14/111 | 5083 / 5427 ms | 2.08 | Passed |
+
+These are individual measurements with default worker thread selection on a
+shared 32-logical-CPU host. Model output and wall time can vary. Keep small
+as the starting point for CPU dialogue. Check long or ambiguous phrases
+with the player. A final transcript is not confirmation of intent.
+
+With the environment left at three threads and `workerCpuThreads` set to
+six in the worker configuration, both dialogues passed. The medians were
+1383 ms for small and 5069 ms for Turbo. Both models reproduced their
+six-thread corpus scores. The worker setting selects the recognizer's
+pool without changing the global OpenMP environment.
+
+- `check_voice_offline.py --corpus` checks the full set. Both models rejected
+  all six clips and silence at three threads. Small matched two of the four
+  synthetic examples exactly and Turbo matched three.
+- `check_dialogue.py --measure` timed seven warmed requests totaling
+  17,152 ms of recorded audio. The subsequent dialogue uses Autotest
+  0.6.0a7's unchanged 30-second test fixture. A late turn fails the test.
+  The test never resubmits uncertain speech. Reading the answer WAV back
+  and measuring the seven requests happen outside the timed conversation.
+- The in-memory endpoint simulation also covered 11.025, 44.1 and 48 kHz.
+  The three captures reported 3760 ms each. The native reservation probe
+  checked exclusion in both directions without opening a device.
+- `check_dialogue.py --loopback` uses [the in-memory process](loopback/voice_worker.py)
+  on both sides of a spoken exchange. It requires an isolated interpreter,
+  checks the endpoint identity and rejects overlapping streams. The driver
+  stores one buffer in memory, consumes it once and never imports PortAudio.
+  Both profiles completed the busy, text and voice sequence. No game
+  command was sent. The playback receipt leaves hearing unconfirmed.
+- Autotest's `polygon self-test` reproduced “Где я сейчас нахожусь?” on
+  both CPU profiles. The 2186 ms file matched its receipt each time.
+  The client reported `deviceTested=false`.
+
+The corpus Git tree was `295db30f726fbd96203b4a1fee2e121b2a4d4995`.
+The test environment used Python 3.12.9, faster-whisper 1.2.1, CTranslate2
+4.8.4, Piper 1.7.0 and NumPy 2.5.3.
+The small model hash is in the setup guide. The local Turbo `model.bin`
+SHA-256 was `e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da`.

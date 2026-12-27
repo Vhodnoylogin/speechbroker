@@ -75,14 +75,15 @@ class WhisperAdapter(ModelAdapter):
     (`audiolab.manifest`), the driver itself does not know where models live.
     """
 
-    _shared: Dict[str, object] = {}     # the weights are loaded once per path
+    # CTranslate2 fixes the CPU thread pool when the model is loaded.
+    _shared: Dict[tuple, object] = {}
 
     def __init__(self, name: str, settings: dict, weights: pathlib.Path):
         super().__init__(name, settings)
         self.weights = pathlib.Path(weights)
         self.model = None
 
-    def start(self) -> bool:
+    def start(self, *, cpu_threads: int = 0) -> bool:
         from faster_whisper import WhisperModel
 
         if not (self.weights / "model.bin").exists():
@@ -90,14 +91,16 @@ class WhisperAdapter(ModelAdapter):
                 "no model.bin under %s - see `weightsRoot` and `models.%s.weights` in "
                 "audio.json, or the AUDIOLAB_WEIGHTS override" % (self.weights, self.name))
         path = str(self.weights.resolve())
-        key = "%s|%s|%s" % (path, self.settings.get("device", "cuda"),
-                            self.settings.get("compute", "float16"))
+        device = self.settings.get("device", "cuda")
+        compute = self.settings.get("compute", "float16")
+        key = (path, device, compute, cpu_threads)
         if key not in WhisperAdapter._shared:
             WhisperAdapter._shared[key] = WhisperModel(
                 path,
                 local_files_only=True,
-                device=self.settings.get("device", "cuda"),
-                compute_type=self.settings.get("compute", "float16"))
+                device=device,
+                compute_type=compute,
+                cpu_threads=cpu_threads)
         self.model = WhisperAdapter._shared[key]
         self.ready = True
         return True

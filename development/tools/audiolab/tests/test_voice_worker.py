@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,21 @@ class Protocol(unittest.TestCase):
             row, = run(provider, encode(request("speak")))
         self.assertEqual(row["error"]["code"], "timeout")
 
+    def test_bad_result_does_not_break_the_next_request(self):
+        provider = Mock()
+        nested = {}
+        nested["child"] = nested
+        invalid = (object(), float("nan"), "\udfff", "x" * wire.MAX_LINE, nested)
+        provider.perform.side_effect = [{"private": item} for item in invalid] + [{"asr": True}]
+        rows = run(provider, *(encode(request("status", key=str(i))) for i in range(len(invalid) + 1)))
+        self.assertEqual(len(rows), len(invalid) + 1)
+        for i, row in enumerate(rows[:-1]):
+            self.assertEqual(row["id"], str(i))
+            self.assertEqual(row["error"]["code"], "internal_error")
+            self.assertNotIn("private", str(row))
+            self.assertNotIn("result", row)
+        self.assertTrue(rows[-1]["result"]["asr"])
+
 
 class Audio(unittest.TestCase):
     def setUp(self):
@@ -134,7 +150,9 @@ class Audio(unittest.TestCase):
     def test_missing_or_broken_configuration(self):
         path = self.root / "custom.json"
         for data in ({}, {"models": None}, {"workerDevice": "auto"}, {"workerPauseMs": True},
-                     {"workerThreshold": -1}, {"workerModel": "\n"}, {"voice": "//server/models/a.onnx"}):
+                     {"workerThreshold": -1}, {"workerModel": "\n"}, {"voice": "//server/models/a.onnx"},
+                     {"workerCpuThreads": True}, {"workerCpuThreads": -1}, {"workerCpuThreads": 1.5},
+                     {"workerCpuThreads": (os.cpu_count() or 1) + 1}):
             path.write_text(json.dumps(data), encoding="utf-8")
             provider = voice.Voice(path)
             status = provider.status()
@@ -143,6 +161,30 @@ class Audio(unittest.TestCase):
                 self.assertIn("config", status["issues"])
                 row, = run(provider, encode(request("warmup")))
                 self.assertEqual(row["error"]["code"], "unavailable")
+
+    def test_cpu_budget_is_per_model_instance_without_global_environment_changes(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        data = {"models": {"whisper-small": {"weights": "small", "language": "ru"}}}
+        path = self.root / "custom.json"
+        (self.root / "small").mkdir()
+        (self.root / "small" / "model.bin").touch()
+        backend = Mock()
+        backend.WhisperModel.side_effect = lambda *args, **kw: object()
+        with patch.dict(sys.modules, faster_whisper=backend), patch.object(WhisperAdapter, "_shared", {}), \
+                patch.dict(os.environ, AUDIOLAB_WEIGHTS=str(self.root), OMP_NUM_THREADS="3"):
+            instances = []
+            for options in ({}, {"workerCpuThreads": 1}, {"workerCpuThreads": 1}, {"workerCpuThreads": 0}):
+                path.write_text(json.dumps({**data, **options}))
+                worker = voice.Voice(path)
+                self.assertTrue(worker.configured)
+                worker.load_asr()
+                instances.append(worker.recognizer.model)
+            self.assertIs(instances[0], instances[3])
+            self.assertIs(instances[1], instances[2])
+            self.assertIsNot(instances[0], instances[1])
+            self.assertEqual([c.kwargs["cpu_threads"] for c in backend.WhisperModel.call_args_list], [0, 1])
+            self.assertEqual(os.environ["OMP_NUM_THREADS"], "3")
 
     def test_invalid_requests_and_audio(self):
         for args in (dict(text=""), dict(voice="unknown"), dict(text="x"*501), dict(text="x\nx"),
@@ -164,6 +206,57 @@ class Audio(unittest.TestCase):
         self.expect_error("invalid_request", "transcribe", wav=str(self.wav))
         self.provider.recognizer.recognize.assert_not_called()
 
+    def test_wav_cannot_publish_only_the_first_part_of_an_invalid_recording(self):
+        self.call("synthesize", **self.synthesis)
+        base = self.wav.read_bytes()
+        for offset, fmt, value in ((4, "<I", len(base) + 4), (16, "<I", 50000),
+                                   (28, "<I", 1), (32, "<H", 1), (34, "<H", 12),
+                                   (40, "<I", 16000)):
+            with self.subTest(offset=offset):
+                data = bytearray(base)
+                struct.pack_into(fmt, data, offset, value)
+                self.wav.write_bytes(data)
+                self.expect_error("invalid_request", "transcribe", wav=str(self.wav))
+        for extra in (base[36:], base[12:36], b"LIST\x10\0\0\0abc", b"JUNK"):
+            body = base[8:] + extra
+            self.wav.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+            self.expect_error("invalid_request", "transcribe", wav=str(self.wav))
+        self.provider.recognizer.recognize.assert_not_called()
+
+    def test_pcm_duration_limit_signed_samples_and_file_size_change(self):
+        extrema = (-32768, -1, 0, 32767)
+        payload = struct.pack("<4h", *extrema) * (voice.RATE * voice.MAX_SECONDS // 4)
+        for extra in (b"", b"\0\0"):
+            with wave.open(str(self.wav), "wb") as output:
+                output.setparams((1, 2, voice.RATE, 0, "NONE", "not compressed"))
+                output.writeframes(payload + extra)
+            if extra:
+                self.expect_error("invalid_request", "transcribe", wav=str(self.wav))
+                continue
+            samples = voice.read_pcm(self.wav)
+            self.assertEqual(samples.dtype, np.float32)
+            self.assertEqual(len(samples), voice.RATE * voice.MAX_SECONDS)
+            np.testing.assert_array_equal(samples[-4:], np.array(extrema) / 32768)
+            for change in (-2, 2):
+                initial = Mock(st_size=self.wav.stat().st_size + change)
+                with patch.object(voice.os, "fstat", return_value=initial):
+                    self.expect_error("invalid_request", "transcribe", wav=str(self.wav))
+        self.provider.recognizer.recognize.assert_not_called()
+
+    def test_wav_accepts_metadata_and_extensible_pcm16(self):
+        self.call("synthesize", **self.synthesis)
+        base = self.wav.read_bytes()
+        both = b"JUNK\x03\0\0\0abc\0"
+        pcm = bytes.fromhex("01000000 0000 1000 8000 00aa00389b71")
+        extension = struct.pack("<HHI", 22, 16, 4) + pcm
+        extended = struct.pack("<4sIH", b"fmt ", 40, 0xfffe) + base[22:36] + extension
+        for header in (base[12:36], extended):
+            body = b"WAVE" + both + header + base[36:] + both
+            self.wav.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+            result = self.call("transcribe", wav=str(self.wav))["result"]
+            self.assertEqual(result["audioMs"], 1000)
+            self.assertEqual(result["text"], "Нет. Повтори.")
+
     def test_empty_or_failed_inference(self):
         self.provider.synth.say.return_value = np.zeros(4000)
         self.expect_error("model_error", "synthesize", **self.synthesis)
@@ -178,6 +271,32 @@ class Audio(unittest.TestCase):
                                ("model_error", ModelAnswer("m", 5, failed="private data"))]:
             self.provider.recognizer.recognize.return_value = answer
             self.expect_error(expect, "transcribe", wav=str(self.wav))
+
+    def test_whitespace_tail_cannot_change_the_last_spoken_fragment(self):
+        self.call("synthesize", **self.synthesis)
+        message = Fragment(40, 650, "Нет.", score=.8, ends_sentence=True)
+        blank = Fragment(690, 820, "   ")
+        self.provider.recognizer.recognize.return_value = ModelAnswer("m", 5, [message, blank])
+        with patch("audiolab.engine.judge.CompletenessJudge.judge", return_value=.9) as judge:
+            result = self.call("transcribe", wav=str(self.wav))["result"]
+        self.assertEqual((result["text"], result["endMs"]), ("Нет.", 650))
+        self.assertIs(judge.call_args.args[0], message)
+
+    def test_model_error_never_leaks_a_partial_command(self):
+        self.call("synthesize", **self.synthesis)
+        for fragment in (Fragment(350, 670, "дверь", score=float("nan")),
+                         Fragment(350, 670, "дверь", no_speech_prob=1.1),
+                         Fragment(350, 670, "дверь", score=-0.1),
+                         Fragment(350.5, 670, "дверь"),
+                         Fragment(350, 670, "дверь\0")):
+            with self.subTest(fragment=fragment):
+                parts = [Fragment(40, 310, "Закрой"), fragment]
+                self.provider.recognizer.recognize.return_value = ModelAnswer("m", 5, parts)
+                reply = self.call("transcribe", wav=str(self.wav))
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["error"]["code"], "model_error")
+                self.assertNotIn("result", reply)
+                self.assertNotIn("Закрой", str(reply))
 
     def test_lock_excludes_legacy_listener_and_preserves_foreign_lock(self):
         with voice_io.exclusive_audio(self.lock, "first"):
@@ -239,9 +358,21 @@ class Audio(unittest.TestCase):
         listen = dict(inputId="chosen", maxMs=4000)
         with patch.object(voice_io, "select") as select, patch("sounddevice.InputStream") as input_stream, \
                 patch("sounddevice.OutputStream") as output_stream:
-            with voice_io.exclusive_audio(self.lock, "other"):
+            with voice_io.exclusive_audio(self.lock, "other"), patch.object(self.provider, "load_asr") as load:
                 self.expect_error("busy", "listen", **listen)
                 self.expect_error("busy", "speak", **play)
+                load.assert_not_called()
+                self.provider.synth.say.assert_not_called()
+            # A legacy listener only owns the file. The response must stay
+            # busy even if rendering a reply would outlast that reservation.
+            self.lock.write_bytes(b"legacy")
+            with patch.object(self.provider, "load_asr") as load:
+                self.expect_error("busy", "listen", **listen)
+                self.expect_error("busy", "speak", **play)
+                load.assert_not_called()
+                self.provider.synth.say.assert_not_called()
+            self.assertEqual(self.lock.read_bytes(), b"legacy")
+            self.lock.unlink()
             self.provider.lock = None
             self.expect_error("unavailable", "speak", **play)
             self.provider.lock = self.lock
@@ -250,6 +381,29 @@ class Audio(unittest.TestCase):
             select.assert_not_called()
             input_stream.assert_not_called()
             output_stream.assert_not_called()
+
+    def test_file_operations_remain_available_while_live_audio_is_busy(self):
+        with voice_io.exclusive_audio(self.lock, "other"):
+            rendered = self.call("synthesize", **self.synthesis)
+            self.assertTrue(rendered["ok"])
+            heard = self.call("transcribe", wav=str(self.wav))
+            self.assertEqual(heard["result"]["text"], "Нет. Повтори.")
+            self.assertTrue(self.lock.exists())
+        self.assertFalse(self.lock.exists())
+
+    def test_release_ownership_on_model_error_during_a_live_request(self):
+        def broken(*_, **__):
+            self.assertTrue(self.lock.exists())
+            raise voice.VoiceError("model_error", "test")
+
+        with patch.object(voice_io, "select") as select:
+            with patch.object(self.provider, "render", side_effect=broken):
+                self.expect_error("model_error", "speak", text="Нет.", outputId="chosen", voice=VOICE)
+            self.assertFalse(self.lock.exists())
+            with patch.object(self.provider, "load_asr", side_effect=broken):
+                self.expect_error("model_error", "listen", inputId="mic", maxMs=4000)
+            self.assertFalse(self.lock.exists())
+            select.assert_not_called()
 
     def test_click_before_speech_and_internal_pause_at_44100(self):
         device = Device(7, "Mic", "Windows WASAPI", 1, 44100)
@@ -282,6 +436,26 @@ class Audio(unittest.TestCase):
             self.expect_error("device_error", "speak", **args)
             factory.return_value.close.assert_called_once()
             self.assertFalse(self.lock.exists())
+
+    def test_irregular_frame_counts_preserve_the_original_time_base(self):
+        # 11025 Hz gives 220.5 frames per 20 ms. Rounding every read
+        # independently drifts by several milliseconds per utterance.
+        for rate in (11025, 44117, 48000):
+            with self.subTest(rate=rate):
+                sizes = []
+
+                def read(frames):
+                    loud = 951 <= len(sizes) < 1041
+                    sizes.append(frames)
+                    return np.full((frames, 1), .05 if loud else 0, dtype="float32"), False
+
+                pcm, offset = voice_io.record(Mock(read=read), rate, 30000, float("inf"), 120, 1600)
+                self.assertEqual(len(sizes), 1121)
+                self.assertAlmostEqual(sum(sizes), len(sizes) * rate / 50, delta=0.5)
+                self.assertEqual(offset, 951 * 20 - 300)
+                self.assertEqual(offset + (len(pcm) + 15) // 16, len(sizes) * 20)
+                self.assertTrue(np.all(pcm[:4700] == 0))
+                self.assertTrue(np.all(pcm[4900:5000] > 0))
 
     def test_no_input_without_lock_and_release_before_analysis(self):
         device = Device(2, "Mic", "Windows WASAPI", 1, 48000)
