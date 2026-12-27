@@ -9,6 +9,24 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def run_directory(receipt):
+    """A queue timeout is not a game run. Do not infer restoration from it."""
+    run = receipt.get("run")
+    if receipt.get("code") == "queue_wait_expired":
+        detail = receipt.get("queueWait")
+        require(receipt.get("result") == "blocked" and not run and receipt.get("launchAttempts") == []
+                and isinstance(detail, dict) and detail.get("phase") in ("queue", "host"),
+                "Inconsistent queue receipt. Check the original ticket before taking further action")
+        closed = detail.get("withdrawn") is True and receipt.get("launchNoticeClosed") is True
+        action = ("Automatic request withdrawn" if closed else
+                  "Check queueWait.id on the board before submitting another request")
+        raise ValueError(f"Wait expired before launch ({detail['phase']}). {action}")
+    if not run and receipt.get("reason") == "Dashboard wait expired before launch":
+        raise ValueError("Wait expired before launch. Verify withdrawal on the board")
+    require(isinstance(run, str) and run.strip(), "Receipt has no game run directory")
+    return Path(run)
+
+
 def check_record(row):
     require(type(row["id"]) is int and 1 <= row["id"] <= 4, "Unexpected utterance ID")
     require(row["isFinal"] is True and row["topic"] == "world", "No final world utterance")
@@ -97,7 +115,10 @@ def main():
     parser.add_argument("--turns", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig"))
-    run = Path(receipt["run"])
+    try:
+        run = run_directory(receipt)
+    except ValueError as error:
+        parser.error(str(error))
     state = json.loads((run / "state.json").read_text(encoding="utf-8"))
     require(state["id"] == run.name, "Run ID does not match the directory")
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:

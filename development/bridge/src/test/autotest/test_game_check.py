@@ -190,6 +190,26 @@ class ResultTests(unittest.TestCase):
                  records=[self.record], noTextInjection=True, noBidsSubmitted=True),
             dict(kind="original-save-comparison", status="unchanged")]
 
+    def test_no_run_or_inferred_restoration_after_queue_timeout(self):
+        old = dict(result="blocked", reason="Dashboard wait expired before launch")
+        with self.assertRaisesRegex(ValueError, "Verify withdrawal"):
+            verify_game.run_directory(old)
+        for phase in ("queue", "host"):
+            receipt = dict(result="blocked", code="queue_wait_expired", launchAttempts=[],
+                           queueWait=dict(id="private-id", phase=phase, withdrawn=False))
+            for withdrawn, closed in ((False, False), (True, False), (False, True), (True, True)):
+                receipt["queueWait"]["withdrawn"] = withdrawn
+                receipt["launchNoticeClosed"] = closed
+                expected = "Automatic request withdrawn" if withdrawn and closed else "Check queueWait.id"
+                with self.assertRaisesRegex(ValueError, expected) as error:
+                    verify_game.run_directory(receipt)
+                self.assertNotIn("private-id", str(error.exception))
+            with self.assertRaisesRegex(ValueError, "Inconsistent queue receipt"):
+                verify_game.run_directory(dict(receipt, launchAttempts=[{}]))
+        with self.assertRaisesRegex(ValueError, "no game run"):
+            verify_game.run_directory({"result": "blocked"})
+        self.assertEqual(verify_game.run_directory({"run": "owned"}), Path("owned"))
+
     def test_related_final_record_and_restoration(self):
         self.assertEqual(verify_game.verify(self.receipt, self.state, self.steps), [(2250, 1.0)])
         for key, value in (("id", True), ("topic", "dialogue"), ("winner", "DemoShared"),

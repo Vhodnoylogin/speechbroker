@@ -120,6 +120,19 @@ request disappeared from the board, no run directory was created and
 the private profile still matches its baseline. This is a pre-launch
 refusal. There is no game exit or restoration result in that case.
 
+For a busy board, a private runner prepared from Skyrim Autotest revision
+`845ec7e` supports `run --requester "Speech Broker" --queue-timeout 5400`
+along with the existing scenario, profile and pin arguments. Check
+`run --help` on the actual runner. The version string alone is insufficient.
+This optional limit covers both waiting in the queue and waiting for an
+idle host. The default is 1800 seconds.
+
+When exit code 2 reports `queue_wait_expired` and no launch attempts,
+`verify_game.py` identifies the phase without printing the private ID.
+It accepts withdrawal only when both `queueWait.withdrawn` and
+`launchNoticeClosed` are true. Otherwise check the existing
+`queueWait.id` on the board before submitting another request.
+
 Run `python -IB -m unittest discover -s .` here for local fixture checks. After a
 managed run, pass its JSON receipt to `python -IB verify_game.py <receipt>`
 before cleanup. This also checks that the exact command, nonzero model
