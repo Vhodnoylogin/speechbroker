@@ -139,6 +139,7 @@ class Audio(unittest.TestCase):
         raw = self.wav.read_bytes()
         self.expect_error("invalid_request", "synthesize", **self.synthesis)
         self.assertEqual(self.wav.read_bytes(), raw)
+        self.provider.synth.say.assert_called_once()
         reply = self.call("transcribe", wav=str(self.wav))["result"]
         self.assertEqual(reply["text"], "Нет. Повтори.")
         self.assertEqual(reply["startMs"], 10)
@@ -146,6 +147,55 @@ class Audio(unittest.TestCase):
         self.assertEqual(reply["audioMs"], 1000)
         self.assertEqual(len(reply["segments"]), 2)
         self.assertEqual(list(self.root.iterdir()), [self.wav])
+
+    def test_failed_synthesis_write_leaves_no_readable_prefix(self):
+        def interrupted(out, data):
+            out.writeframesraw(data[:320])
+            raise OSError("simulated write failure")
+
+        with patch.object(wave.Wave_write, "writeframes", interrupted):
+            self.expect_error("invalid_request", "synthesize", **self.synthesis)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertTrue(self.call("synthesize", **self.synthesis)["ok"])
+
+    def test_short_write_or_flush_failure_cannot_publish_a_reply(self):
+        def short(out, data):
+            out.writeframesraw(data[:320])
+
+        with patch.object(wave.Wave_write, "writeframes", short):
+            self.expect_error("invalid_request", "synthesize", **self.synthesis)
+        self.assertEqual(list(self.root.iterdir()), [])
+        with patch.object(voice.os, "fsync", side_effect=OSError("flush failed")):
+            self.expect_error("invalid_request", "synthesize", **self.synthesis)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_output_appears_only_after_close_and_never_replaces_another_take(self):
+        original = wave.Wave_write.writeframes
+        visible = []
+
+        def competitor(out, data):
+            original(out, data)
+            visible.append(self.wav.exists())
+            with self.wav.open("xb") as target:
+                target.write(b"other take")
+
+        with patch.object(wave.Wave_write, "writeframes", competitor):
+            self.expect_error("invalid_request", "synthesize", **self.synthesis)
+        self.assertEqual(visible, [False])
+        self.assertEqual(self.wav.read_bytes(), b"other take")
+        self.assertEqual(list(self.root.iterdir()), [self.wav])
+
+    def test_expired_synthesis_cannot_publish_a_new_output(self):
+        clock = Mock(return_value=0.)
+        original = wave.Wave_write.writeframes
+
+        def delayed(out, data):
+            original(out, data)
+            clock.return_value = 31.
+
+        with patch.object(wire.time, "monotonic", clock), patch.object(wave.Wave_write, "writeframes", delayed):
+            self.expect_error("timeout", "synthesize", **self.synthesis)
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_missing_or_broken_configuration(self):
         path = self.root / "custom.json"
@@ -188,7 +238,8 @@ class Audio(unittest.TestCase):
 
     def test_invalid_requests_and_audio(self):
         for args in (dict(text=""), dict(voice="unknown"), dict(text="x"*501), dict(text="x\nx"),
-                     dict(wav="a.wav"), dict(wav="//server/share/test.wav"), dict(unexpected=True)):
+                     dict(wav="a.wav"), dict(wav="//server/share/test.wav"), dict(unexpected=True),
+                     dict(wav=str(self.root / "missing" / "take.wav"))):
             self.expect_error("invalid_request", "synthesize", **{**self.synthesis, **args})
         self.provider.synth.say.assert_not_called()
         self.expect_error("invalid_request", "listen", inputId="in", maxMs=True)

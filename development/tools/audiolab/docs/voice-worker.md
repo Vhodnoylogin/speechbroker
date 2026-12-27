@@ -228,6 +228,14 @@ Synthesis accepts 1–500 printable characters with a voice from `status`.
 The worker disables Piper duration and generator noise for repeatable checks
 and leaves 160 ms before speech and 400 ms after it.
 
+Choose a new filename in an existing local directory. The worker closes
+and flushes the recording in that directory, checks the deadline and
+publishes the complete WAV only if the requested name is still free.
+Handled write errors remove the temporary file. A forced process exit
+can leave a `.speechbroker-*.tmp` file in the selected directory. Keep
+each session's outputs in a disposable directory and discard unacknowledged
+files after the worker exits.
+
 An utterance has `utteranceId` equal to the request ID, `language: "ru"`,
 `final: true`, `audioMs`, `startMs`, `endMs`, `text` and ordered `segments`.
 Each segment carries `text`, `startMs`, `endMs`, `score` and `noSpeechProb`.

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import tempfile
 import time
 import wave
 
@@ -109,16 +110,35 @@ def read_pcm(path):
     return samples
 
 
-def write_pcm(path, pcm):
+def write_pcm(path, pcm, *, deadline=None):
+    """Publish a closed WAV in one step without overwriting a prior take."""
     import numpy as np
 
+    pending = None
     try:
-        # No sidecars, no creation of directories, no replacement of prior takes.
-        with path.open("xb") as stream, wave.open(stream, "wb") as out:
-            out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-            out.writeframes((np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
+        data = (np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes()
+        with tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=".speechbroker-",
+                                         suffix=".tmp", delete=False) as stream:
+            pending = Path(stream.name)
+            with wave.open(stream, "wb") as out:
+                out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+                out.writeframes(data)
+                require(out.getnframes() == len(pcm), "Incomplete WAV output")
+            stream.flush()
+            os.fsync(stream.fileno())
+        if deadline is not None:
+            check_time(deadline)
+        if os.name == "nt":
+            # Windows rename fails if a competing writer won the name.
+            os.rename(pending, path)
+            pending = None
+        else:
+            os.link(pending, path)
     except (OSError, wave.Error) as exc:
         raise VoiceError("invalid_request", "A writable new WAV path is required") from exc
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
 
 
 def cut_at_end(pcm, after_ms):
@@ -360,6 +380,10 @@ class Voice:
         if not status["tts"]:
             raise VoiceError("unavailable", "Local synthesis unavailable")
         require(args["voice"] in status["voices"], "Unknown voice")
+        if op == "synthesize":
+            # Avoid rendering an unusable reply. The final rename or link
+            # still enforces exclusive creation if another writer races us.
+            require(path.parent.is_dir() and not os.path.lexists(path), "Expected a new WAV path")
         if op == "speak" and not self.lock:
             raise VoiceError("unavailable", "Shared listener lock required")
         reservation = voice_io.exclusive_audio(self.lock, key) if op == "speak" else nullcontext()
@@ -368,7 +392,7 @@ class Voice:
             check_time(deadline)
             result = {"audioMs": (len(pcm) * 1000 + RATE - 1) // RATE, "sampleRate": RATE}
             if op == "synthesize":
-                write_pcm(path, pcm)
+                write_pcm(path, pcm, deadline=deadline)
                 return {**result, "wav": args["wav"]}
             voice_io.play_reserved(args["outputId"], pcm, deadline)
             return {**result, "played": True, "outputId": args["outputId"]}

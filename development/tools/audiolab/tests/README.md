@@ -86,3 +86,13 @@ Both models now rejected 14/14 interrupted turns and accepted all six
 controls. Eight of the 14 cuts per model had previously produced a
 partial final. These positions cover this pair of recordings only. The
 first three controls on the second row end during the recorded lead.
+
+## Concurrent output, 2026-12-27 UTC
+
+Four independent Windows processes wrote different PCM lengths to the
+same new output path in each of 40 rounds. One complete file appeared
+per round. All 120 losing writes were refused. Each WAV length matched
+its successful writer. The temporary directory contained only those 40
+files before cleanup. Unit tests also simulate a failed write after 160
+frames, a short write, a flush error, a competing writer and expiration
+during output. The caller receives no success for any of these cases.
