@@ -121,6 +121,25 @@ def write_pcm(path, pcm):
         raise VoiceError("invalid_request", "A writable new WAV path is required") from exc
 
 
+def cut_at_end(pcm, after_ms):
+    """Check the signal at the edge even if the decoder skipped a new word."""
+    import numpy as np
+
+    block = RATE // 100
+    if float(np.sqrt(np.mean(pcm[-block:] ** 2))) * 32768 < 120:
+        return False
+    if after_ms < 200:
+        # A word aligned to the cut can acquire invented punctuation.
+        return True
+    # A very short second onset may have no ASR timestamps at all. Look
+    # only after the last recognized word. Require 40 ms of sustained
+    # energy above the local noise floor to ignore clicks and steady hiss.
+    frames = pcm[-(after_ms // 10) * block:].reshape(-1, block)
+    rms = np.sqrt(np.mean(frames * frames, axis=1)) * 32768
+    floor = float(np.percentile(rms[:-4], 20))
+    return float(rms[-4:].min()) >= max(120, 2 * floor)
+
+
 def transcript(key, answer, pcm, offset=0):
     """Report model estimates in the original input time base, including pre-roll."""
     import numpy as np
@@ -153,11 +172,9 @@ def transcript(key, answer, pcm, offset=0):
     text = " ".join(row["text"] for row in segments)
     if not any(c.isalnum() for c in text) or re.fullmatch(r"(?:\[[^\]]*\]|\([^)]*\)|\s)+", text):
         raise VoiceError("no_speech", "No reliable speech detected")
-    # A decoder may invent an ending (including punctuation) for a cut WAV.
-    # Require both energy right at the cut and a word aligned near that edge.
     tail = segments[-1]
     after = duration - tail["endMs"]
-    if after < 200 and float(np.sqrt(np.mean(pcm[-RATE // 100:] ** 2))) * 32768 >= 120:
+    if cut_at_end(pcm, after):
         raise VoiceError("incomplete", "Signal continues at the end of the utterance")
     if all(row["noSpeechProb"] >= 0.6 for row in segments):
         raise VoiceError("no_speech", "No reliable speech detected")

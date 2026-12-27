@@ -56,3 +56,33 @@ The test environment used Python 3.12.9, faster-whisper 1.2.1, CTranslate2
 4.8.4, Piper 1.7.0 and NumPy 2.5.3.
 The small model hash is in the setup guide. The local Turbo `model.bin`
 SHA-256 was `e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da`.
+
+## Interrupted second phrase, 2026-12-27 UTC
+
+`check_dialogue.py` combines the synthesized “Проверка связи.” with the
+first 720 ms of `door-closed.wav`. This makes a valid PCM16 container
+with an audible start of “Закрой” after the first phrase. Both CPU models
+omitted the onset from their timestamps. Before the fix, both workers
+returned the first phrase as final. The Small integration test confirmed
+that the dialogue accepted the partial message.
+
+With six worker threads both models returned `incomplete`, left the
+conversation empty, then delivered the complete two-phrase control
+exactly once. The original turn, text recovery and repeat checks run in
+their own 30-second session. Combining all the checks in the same session
+had exceeded that limit on Turbo. The in-memory endpoint checks passed
+with both models. No physical devices were used.
+
+A four-thread check varied the exact cut position. Each row uses the
+complete first recording and a prefix of the second, with no extra gap.
+The radio WAV had SHA-256 prefix `45149040c385`.
+
+| First | Second | Cut while speaking, ms | Controls, ms |
+|---|---|---|---|
+| Door | Radio | 260, 320, 400, 480, 560, 680, 820, 960, 1150 | Full WAV |
+| Radio | Door | 620, 720, 860, 1100, 1400 | 200, 320, 500, 1800, full WAV |
+
+Both models now rejected 14/14 interrupted turns and accepted all six
+controls. Eight of the 14 cuts per model had previously produced a
+partial final. These positions cover this pair of recordings only. The
+first three controls on the second row end during the recorded lead.

@@ -272,6 +272,39 @@ class Audio(unittest.TestCase):
             self.provider.recognizer.recognize.return_value = answer
             self.expect_error(expect, "transcribe", wav=str(self.wav))
 
+    def test_decoder_skips_an_energetic_second_onset(self):
+        # Recognition stopped at 870 ms. A new word starts after a pause
+        # and is too short to receive any timestamp from the decoder.
+        for duration in (1070, 1800):
+            with self.subTest(duration=duration):
+                pcm = np.zeros(duration * 16, dtype="float32")
+                pcm[:870 * 16] = .1
+                pcm[-40 * 16:] = .04
+                path = self.root / f"cut-{duration}.wav"
+                voice.write_pcm(path, pcm)
+                reply = self.call("transcribe", wav=str(path))
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["error"]["code"], "incomplete")
+                self.assertNotIn("result", reply)
+                self.assertNotIn("Повтори", str(reply))
+
+    def test_late_click_or_stationary_noise_does_not_cancel_speech(self):
+        for mode in ("click", "noise", "closed"):
+            with self.subTest(mode=mode):
+                pcm = np.zeros(32000, dtype="float32")
+                pcm[:870 * 16] = .1
+                if mode == "click":
+                    pcm[-20 * 16:] = .1
+                elif mode == "noise":
+                    pcm[870 * 16:] = .006
+                else:
+                    pcm[-500 * 16:-400 * 16] = .05
+                path = self.root / (mode + ".wav")
+                voice.write_pcm(path, pcm)
+                reply = self.call("transcribe", wav=str(path))["result"]
+                self.assertEqual(reply["text"], "Нет. Повтори.")
+                self.assertEqual(reply["audioMs"], 2000)
+
     def test_whitespace_tail_cannot_change_the_last_spoken_fragment(self):
         self.call("synthesize", **self.synthesis)
         message = Fragment(40, 650, "Нет.", score=.8, ends_sentence=True)

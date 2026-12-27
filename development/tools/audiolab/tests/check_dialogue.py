@@ -1,5 +1,6 @@
 """Optional Speech Broker / Skyrim Autotest integration. No live route or audio devices."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import statistics
 import sys
 import tempfile
 import time
+import wave
 
 LAB = Path(__file__).resolve().parents[1]
 
@@ -14,6 +16,69 @@ LAB = Path(__file__).resolve().parents[1]
 def check(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+@contextmanager
+def conversation():
+    """Autotest provides a disposable 30-second route and simulated process identity."""
+    from test_owner_attach import OwnerAttachTests
+    from skyrim_autotest.dialogue import Dialogue
+
+    fixture = OwnerAttachTests()
+    try:
+        fixture.setUp()
+        yield Dialogue(fixture.directory, agent=fixture.ingress["binding"])
+        check(fixture.bus.next(fixture.executor, fixture.executor_binding)["command"] is None,
+              "A transcript reached the game executor")
+    finally:
+        fixture.doCleanups()
+
+
+def refuse_cut(session, worker, sample):
+    from skyrim_autotest.speech_broker import VoiceError
+
+    try:
+        session.submit("wav-" + sample.stem, worker=worker, wav=sample)
+    except VoiceError as error:
+        check(error.code == "incomplete", "Unexpected error for cut speech")
+    else:
+        raise RuntimeError(f"Partial speech submitted from {sample.name}")
+    check(session.take()["status"] == "waiting", "Spurious message")
+
+
+def resumed_speech(worker, question):
+    """Compare a clipped second phrase against the complete two-phrase turn."""
+    from test_owner_text import Terminal
+
+    def pcm(path):
+        with wave.open(str(path), "rb") as source:
+            check(source.getparams()[:3] == (1, 2, 16000), "Expected PCM16 at 16 kHz")
+            return source.readframes(source.getnframes())
+
+    first = pcm(question)
+    second = pcm(LAB / "takes/door-closed.wav")
+    cut, whole = (question.with_name(name + ".wav") for name in ("resumed", "whole"))
+    # 720 ms includes the recorded lead and the beginning of “Закрой”.
+    onset = 720 * 16 * 2
+    check(len(second) > onset, "Expected the complete door recording")
+    for path, suffix in ((cut, second[:onset]), (whole, second)):
+        with wave.open(str(path), "wb") as out:
+            out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            out.writeframes(first + suffix)
+    with conversation() as session:
+        refuse_cut(session, worker, cut)
+        ack = session.submit("wav-whole", worker=worker, wav=whole)
+        item = session.take()
+        words = item["text"].casefold().translate(str.maketrans("", "", ".?!,")).split()
+        check(item["kind"] == "asr.final" and item["commandId"] == ack["commandId"]
+              and words == "проверка связи закрой дверь".split()
+              and item["metadata"]["wavSha256"] == hashlib.sha256(whole.read_bytes()).hexdigest(),
+              "Lost part of a complete turn after a cut")
+        answered = session.reply(item["commandId"], item["claimId"], "Сообщение принято.", True)
+        check(answered["actionId"] is None
+              and session.receive(item["commandId"], 0, stream=Terminal())["status"] == "displayed"
+              and session.take()["status"] == "waiting",
+              "Unexpected action or repeated turn")
 
 
 def followups(session, worker, folder, terminal):
@@ -78,9 +143,7 @@ def measure_client(worker, welcome, folder):
 
 def simulated_turns(args):
     """Use normal subprocess pipes, a disposable bus and an in-memory audio driver."""
-    from test_owner_attach import OwnerAttachTests
     from test_owner_text import Terminal
-    from skyrim_autotest.dialogue import Dialogue
     from skyrim_autotest.speech_broker import Broker, VoiceError
 
     wrapper = Path(__file__).resolve().parent / "loopback"
@@ -102,10 +165,7 @@ def simulated_turns(args):
 
             # Fill the simulated input once, before starting the short-lived session.
             check(play(question, 60)["played"] and not lock.exists(), "Test recording unavailable")
-            fixture = OwnerAttachTests()
-            try:
-                fixture.setUp()
-                session = Dialogue(fixture.directory, agent=fixture.ingress["binding"])
+            with conversation() as session:
                 lock.write_bytes(b"other listener")
                 try:
                     session.submit("busy", worker=worker, input_id=source["id"])
@@ -148,10 +208,6 @@ def simulated_turns(args):
                       "Playback must not imply that the player heard the reply")
                 check(session.receive(key, 0, render=play)["status"] == "already-delivered"
                       and session.take()["status"] == "waiting", "Repeated speech or delivery")
-                check(fixture.bus.next(fixture.executor, fixture.executor_binding)["command"] is None,
-                      "Speech reached the game executor")
-            finally:
-                fixture.doCleanups()
             # An explicit test read, after the simulated dialogue is closed.
             heard = worker.listen(source["id"])
             check(heard["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? ")
@@ -171,9 +227,7 @@ def main():
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
     sys.path[:0] = [str(common / "main"), str(common / "test/tests")]
-    from test_owner_attach import OwnerAttachTests
     from test_owner_text import Terminal
-    from skyrim_autotest.dialogue import Dialogue
     from skyrim_autotest.speech_broker import Broker, VoiceError
 
     with tempfile.TemporaryDirectory() as folder, Broker(
@@ -185,12 +239,7 @@ def main():
         question = Path(folder) / "вопрос.wav"
         answer = Path(folder) / "ответ.wav"
         audio = worker.render("Проверка связи.", voice=args.voice, wav=question)
-        # The fixture creates a disposable SQLite bus and simulates process
-        # identity. It has no connection to any existing game or agent.
-        fixture = OwnerAttachTests()
-        try:
-            fixture.setUp()
-            session = Dialogue(fixture.directory, agent=fixture.ingress["binding"])
+        with conversation() as session:
             ack = session.submit("wav-one", worker=worker, wav=question, speech=True)
             item = session.take()
             check(item["status"] == "delivered" and item["kind"] == "asr.final"
@@ -220,13 +269,7 @@ def main():
                   and rendered == [reply], "Repeated or altered synthesis")
             cut = Path(folder) / "cut.wav"
             shutil.copyfile(LAB / "takes/door-unfinished.wav", cut)
-            try:
-                session.submit("wav-cut", worker=worker, wav=cut)
-            except VoiceError as error:
-                check(error.code == "incomplete", "Unexpected error for cut speech")
-            else:
-                raise RuntimeError("Cut speech submitted")
-            check(session.take()["status"] == "waiting", "Spurious message")
+            refuse_cut(session, worker, cut)
             # A conventional reader can silently use just the first data
             # chunk. The worker must refuse the whole ambiguous recording.
             split = Path(folder) / "split.wav"
@@ -242,15 +285,13 @@ def main():
                 raise RuntimeError("Partial recording submitted")
             check(session.take()["status"] == "waiting", "Partial message reached the dialogue")
             followups(session, worker, Path(folder), Terminal)
-            check(fixture.bus.next(fixture.executor, fixture.executor_binding)["command"] is None,
-                  "A transcript reached the game executor")
-        finally:
-            fixture.doCleanups()
+        resumed_speech(worker, question)
         # Auditing the synthesized answer is not part of the conversation.
         # Keep the test fixture's original 30-second session for player turns.
         check(worker.transcribe(answer)["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? "),
               "Spoken response mismatch")
-        print(f"PASS {welcome['model']} {welcome['device']} dialogue, cut and split refused, text recovery, "
+        print(f"PASS {welcome['model']} {welcome['device']} dialogue, both cuts and split refused, "
+              "whole turn delivered, text recovery, "
               "two recorded turns, no replay or game command, "
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
     if args.loopback:

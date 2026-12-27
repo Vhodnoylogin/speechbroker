@@ -107,6 +107,8 @@ materialized by Git LFS. The last one uses a trusted Autotest test fixture,
 a disposable SQLite channel and the test fixture's storage backend. It checks
 the synthesized question and answer, rejection of clipped or split input, recovery by
 text, duplicate delivery and two separate commands from the same recording.
+A second session checks a complete phrase followed by an interrupted word.
+Only the full two-phrase recording should reach the dialogue.
 The test checks that the executor received no game commands. It never
 attaches to a real session.
 
@@ -236,9 +238,13 @@ onset confirmation. Reads follow cumulative sample positions so a fractional
 number of samples per block does not cause drift. Segment scores,
 `completeness` and nullable `terminalFall` are estimates. A recording can
 be syntactically unfinished despite a closing pause. The worker rejects a
-missing closing pause at the live limit and checks for words aligned to an
-energetic cut at the end of a WAV. Blank trailing fragments do not enter the
-completeness estimate. A malformed model segment fails the whole request.
+missing closing pause at the live limit. For WAV input, an energetic cut
+close to a recognized word returns `incomplete`. The decoder can also omit
+the beginning of the next word. If its last timestamp lies at least 200 ms
+before the end, the worker checks for 40 ms of sustained energy above the
+local background at the cut. This heuristic can miss a quiet onset or reject
+a new noise burst. Blank trailing fragments do not enter the completeness
+estimate. A malformed model segment fails the whole request.
 
 Handle `no_speech` and `incomplete` as requests for another turn.
 Other codes are `invalid_request`, `unavailable`, `busy`, `timeout`,
