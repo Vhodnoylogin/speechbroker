@@ -81,7 +81,7 @@ $SPEECHBROKERVOICE_LOG_UNREGISTER_ABANDONED	модель {0} не вернула
 $SPEECHBROKERVOICE_LOG_ANSWER_MALFORMED	модель {0}: её ответ неправильный и отвергается целиком: {1}
 $SPEECHBROKERVOICE_LOG_ANSWER_TRUNCATED	модель {0}: строка в ответе не закончилась в {1} байтах и обрезана
 $SPEECHBROKERVOICE_LOG_ANSWER_CLAMPED	модель {0}: время куска вышло за пределы буфера и поджато внутрь - в буфере {1} мс
-$SPEECHBROKERVOICE_LOG_ANSWER_TWICE	модель {0} ответила на прогон {1} дважды - второй ответ не ждали и не считаем
+$SPEECHBROKERVOICE_LOG_ANSWER_TWICE	ответ модели {0} на запрос {1} отклонён, у этой модели нет такого активного запроса
 $SPEECHBROKERVOICE_LOG_ANSWER_FAILED	прогон {0}: модель {1} сообщает об ошибке: {2}
 $SPEECHBROKERVOICE_LOG_ANSWER_CANCELLED	прогон {0}: модель {1} бросила работу по просьбе
 $SPEECHBROKERVOICE_LOG_MODEL_SAYS_READY	модель {0} говорит, что готова

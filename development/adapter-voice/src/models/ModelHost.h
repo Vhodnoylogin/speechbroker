@@ -282,6 +282,9 @@ namespace Voice::Models
 		// Then per fragment: startMs <= endMs, non-decreasing, non-overlapping;
 		// times outside the buffer are CLAMPED and logged once rather than
 		// refusing a whole reading.
+		// Only an outstanding Submit on this handle can claim the answer.
+		// A queued request, a different model's probe or a repeated reply
+		// returns STALE without changing the collector or qualifying a model.
 		//
 		// THREAD: any thread of a model's, including from inside its own Submit.
 		// Never the game thread.

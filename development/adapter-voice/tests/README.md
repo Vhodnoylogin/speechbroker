@@ -9,6 +9,19 @@ and the UTF-8 length limit. The scheduler test inserts a short deadline
 while the timer is waiting for a longer one. The WAV tests need a
 Python interpreter at CMake configuration time.
 
+`voice-probe-ownership` registers two model stubs and keeps capture off.
+Each silence probe belongs to one model. An answer carrying the other
+model's ID, a repeated completion and the loser of two simultaneous
+completions must return `SPEECHBROKERVOICE_STALE`. Check that each model
+has one probe, only the model that invented text has an invention on
+record, and no probe produced a command or latency sample.
+
+`voice-pending-answer` uses a silent WAV and two final passes with one
+outstanding request allowed per model. One model replies inside `Submit`.
+The other still owes its first reply when the second pass opens. The
+second ID becomes valid for that model only once it receives the audio.
+The early reply must leave both legitimate completions available.
+
 `voice-file-paced` starts and stops a silent two-second capture twice.
 It checks the duration and all 32,007 input samples, including the short
 last block. Five-millisecond blocks expose accumulated timer rounding

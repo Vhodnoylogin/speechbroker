@@ -82,7 +82,7 @@ $SPEECHBROKERVOICE_LOG_UNREGISTER_ABANDONED	model {0} did not come back within {
 $SPEECHBROKERVOICE_LOG_ANSWER_MALFORMED	model {0}: its answer is malformed and is refused whole: {1}
 $SPEECHBROKERVOICE_LOG_ANSWER_TRUNCATED	model {0}: a string in an answer was not terminated within {1} bytes and was truncated
 $SPEECHBROKERVOICE_LOG_ANSWER_CLAMPED	model {0}: a fragment time lay outside the buffer and was clamped into it, which is {1} ms long
-$SPEECHBROKERVOICE_LOG_ANSWER_TWICE	model {0} answered pass {1} twice - the second is not owed and is not counted
+$SPEECHBROKERVOICE_LOG_ANSWER_TWICE	ignored reply from model {0} for request {1} because it had no outstanding submission
 $SPEECHBROKERVOICE_LOG_ANSWER_FAILED	pass {0}: model {1} says it went wrong: {2}
 $SPEECHBROKERVOICE_LOG_ANSWER_CANCELLED	pass {0}: model {1} dropped the work on request
 $SPEECHBROKERVOICE_LOG_MODEL_SAYS_READY	model {0} says it is ready

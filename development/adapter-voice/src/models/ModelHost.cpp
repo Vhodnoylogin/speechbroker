@@ -1056,40 +1056,31 @@ namespace Voice::Models
 			Loc::Warn("$SPEECHBROKERVOICE_LOG_ANSWER_CLAMPED", model->Id(), duration);
 		}
 
-		// A PROBE COLLECTOR - the one without a deadline. Its outcome feeds the
-		// invention record only, it is never assembled and it never reaches a
-		// worker: there is no turn for it to be reconciled against.
-		if (!collector->Deadline().has_value()) {
-			bool invented = false;
-			for (const auto& piece : reading.fragments) {
-				if (piece.text.find_first_not_of(" \t\r\n") != std::string::npos) {
-					invented = true;
-					break;
-				}
-			}
-
-			model->ReleaseDebt(a_answer->utteranceId);
-			model->ProbeAnswered(invented);
-			collector->Deliver(a_handle, std::move(reading));
-			collector->Close();
-			return SPEECHBROKERVOICE_OK;
-		}
-
-		// The debt is discharged by any status, and it is discharged whether or not
-		// the answer was admitted: a model that answered is a model that is no
-		// longer carrying the utterance, and leaving the debt standing would hold
-		// maxInFlight against it for ever.
-		const bool owed = model->ReleaseDebt(a_answer->utteranceId);
-		if (!owed) {
-			// A second Complete for one utteranceId, which is how the debt catches
-			// it (Model.h, ReleaseDebt).
+		// A roster entry can still be waiting for a free maxInFlight slot.
+		// TakeDebt runs just before Submit, so this claims exactly one reply
+		// from the intended model, including a synchronous callback in Submit.
+		if (!model->ReleaseDebt(a_answer->utteranceId)) {
 			Loc::Warn("$SPEECHBROKERVOICE_LOG_ANSWER_TWICE", model->Id(), a_answer->utteranceId);
+			return SPEECHBROKERVOICE_STALE;
 		}
 
+		const bool probe = !collector->Deadline().has_value();
+		const bool invented = probe && std::any_of(reading.fragments.begin(), reading.fragments.end(),
+			[](const Fragment& piece) { return piece.text.find_first_not_of(" \t\r\n") != std::string::npos; });
 		if (!collector->Deliver(a_handle, std::move(reading))) {
 			// Already closed, or not in the expected set. STALE is not an
 			// accusation of anything.
 			return SPEECHBROKERVOICE_STALE;
+		}
+
+		// A probe has one recipient and no turn. Only its accepted answer
+		// qualifies the model. Never send this reading to the assembly pool.
+		if (probe) {
+			if (!collector->Close()) {
+				return SPEECHBROKERVOICE_STALE;
+			}
+			model->ProbeAnswered(invented);
+			return SPEECHBROKERVOICE_OK;
 		}
 
 		// WHEN THIS FILLS THE EXPECTED SET the post happens HERE, on the model's
