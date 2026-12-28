@@ -1,9 +1,16 @@
+#include "bus/Auction.h"
 #include "bus/SubscriptionRegistry.h"
 #include "bus/Utterance.h"
+#include "bus/UtteranceStore.h"
+#include "core/Events.h"
+#include "core/Scheduler.h"
+#include "market/MarketRegistry.h"
 
 #include <cstdio>
 #include <initializer_list>
 #include <string>
+#include <utility>
+#include <vector>
 
 int main()
 {
@@ -72,5 +79,112 @@ int main()
 	// Keep the pre-existing folding of punctuation outside Russian negations.
 	registry.SetVocabulary(ns, { "don't re-enter" });
 	check("Dont reenter", "don't re-enter", 1.0f, 1.0f);
+	// The accurate model can correct a preliminary result while the
+	// window is open. Only a bid tied to a conflicting phrase expires.
+	auto& store = SpeechBroker::UtteranceStore::Get();
+	auto& auctioneer = SpeechBroker::Auctioneer::Get();
+	const auto expect = [&](bool condition, const char* description) {
+		if (!condition) {
+			std::fprintf(stderr, "Refinement: %s\n", description);
+			++failures;
+		}
+	};
+	registry.SetVocabulary(ns, { "Закрывай дверь", "Не закрывай дверь" });
+	const auto revise = [&](const std::string& first, const std::string& final,
+		                     bool shouldWin, std::vector<SpeechBroker::Alternative> alternatives = {}) {
+		SpeechBroker::Utterance initial;
+		initial.text = first;
+		initial.adapterRegistration = 37;
+		initial.topic = "world";
+		initial.score = 1.0f;
+		const auto id = store.Add(initial);
+		const auto match = registry.Match(ns, *store.Find(id));
+		expect(match.score == 1.0f && store.AddBid(id, { ns, 1.0f, 0, true, match.phrase }), "first bid");
+		const auto before = store.Find(id);
+		auto corrected = *before;
+		corrected.text = final;
+		corrected.isFinal = true;
+		corrected.alternatives = std::move(alternatives);
+		expect(store.Refine(id, corrected), "own revision rejected");
+		expect(before->text == first && !before->isFinal, "changed immutable snapshot");
+		auctioneer.Settle(id);
+		const auto after = store.Find(id);
+		expect(after->text == final && after->isFinal && after->bids.size() == 1 &&
+		       after->bids.front().phrase == first && after->awarded, "lost final text or bid history");
+		expect(shouldWin ? after->winners == std::vector<std::string>{ ns } && after->denied.empty()
+		                 : after->winners.empty() && after->denied.contains(ns), "stale or missing award");
+		expect(store.Refine(id, initial), "late update rejected");
+		auctioneer.Settle(id);
+		expect(store.Find(id)->outcome == after->outcome && store.Find(id)->winners == after->winners,
+			"late refinement replayed a settled action");
+	};
+	revise("Закрывай дверь", "Не закрывай дверь.", false);
+	revise("Не закрывай дверь", "Закрывай дверь.", false);
+	revise("Не закрывай дверь", "Нет, закрывай дверь.", false);
+	revise("Не закрывай дверь", "Закрывай не дверь.", false);
+	revise("Закрывай дверь", "Закрывай дверь.", false, { { "Не закрывай дверь.", 0.45f } });
+	revise("Не закрывай дверь", "НЕ закрывай двер.", true);
+	revise("Закрывай дверь", "Закрывай двер.", true, { { "Закрывай дверь.", 0.65f } });
+
+	SpeechBroker::Utterance item;
+	item.text = "Закрывай дверь";
+	item.score = 1.0f;
+	const auto id = store.Add(item);
+	const auto old = store.Find(id);
+	expect(store.AddBid(id, { ns, 1.0f, 0, true, item.text }), "attributed bid");
+	expect(store.AddBid(id, { "Manual", 0.95f, 0, true, "" }), "manual bid");
+	item.text = "Не закрывай дверь";
+	item.engine = "second";
+	item.isFinal = true;
+	item.alternatives = { { "НЕ закрывай дверь!", 0.8f } };
+	const auto considered = store.Find(id);
+	expect(store.Refine(id, item), "second pass");
+	expect(!store.SetOutcome(considered, { ns }, {}, "stale") && !store.Find(id)->awarded,
+		"committed stale winner over a refinement");
+	auto routing = *old;
+	routing.topic = "world";
+	expect(store.UpdateRouting(routing), "route update");
+	const auto updated = store.Find(id);
+	expect(updated->topic == "world" && updated->text == item.text && updated->isFinal &&
+	       updated->engine == item.engine && updated->alternatives.size() == 1,
+		"stale routing snapshot reverted recognition");
+	auctioneer.Settle(id);
+	const auto settled = store.Find(id);
+	expect(settled->winners == std::vector<std::string>{ "Manual" } && settled->denied.contains(ns),
+		"only the vocabulary bid should have been refused");
+	expect(!store.SetOutcome(settled, { ns }, {}, "duplicate") && store.Find(id) == settled,
+		"replaced a settled outcome");
+
+	// Deterministically revise between the event and market publication.
+	// External markets should all start their round with the latest text.
+	struct Corrector final : SpeechBroker::Events::Sink
+	{
+		void Send(const std::string& event, const std::string&, float number) override
+		{
+			if (event == "SpeechBroker_Speech_Any") {
+				SpeechBroker::Utterance correction;
+				correction.text = "Не закрывай дверь";
+				correction.isFinal = true;
+				updated = SpeechBroker::UtteranceStore::Get().Refine(
+					static_cast<std::int32_t>(number), correction);
+			}
+		}
+		bool updated{ false };
+	} corrector;
+	auto& markets = SpeechBroker::MarketRegistry::Get();
+	SpeechBrokerMarketAPI::MarketInfo info;
+	info.id = "observer";
+	std::vector<std::string> received;
+	const auto observe = [](const SpeechBrokerMarketAPI::Packet& packet, void* user) {
+		static_cast<std::vector<std::string>*>(user)->emplace_back(packet.isFinal ? packet.text : "");
+	};
+	expect(markets.Register(info, observe, &received), "market registration failed");
+	SpeechBroker::Events::Install(&corrector);
+	auctioneer.Offer(store.Add(*old));
+	SpeechBroker::Scheduler::Get().Stop();
+	SpeechBroker::Events::Install(nullptr);
+	markets.Clear();
+	expect(corrector.updated && received == std::vector<std::string>{ "Не закрывай дверь" },
+		"market received an obsolete transcript after the notification");
 	return failures == 0 ? 0 : 1;
 }

@@ -20,7 +20,8 @@ namespace SpeechBroker
 		static UtteranceStore& Get();
 
 		std::int32_t             Add(Utterance a_utterance);
-		bool                     Update(std::int32_t a_id, const Utterance& a_utterance);
+		// Publish routing fields only. The adapter can refine independently.
+		bool                     UpdateRouting(const Utterance& a_utterance);
 		// A refinement from the accurate model: the text and the scores are replaced,
 		// the bids and the topic are kept - the utterance has already gone out and is
 		// already played out, or is being played out.
@@ -35,7 +36,9 @@ namespace SpeechBroker
 		// A market reports that it gave this packet to somebody. Nothing refuses:
 		// by the time it calls, the market has already acted.
 		bool MarkHandedOut(std::int32_t a_id, const std::string& a_marketId);
-		bool SetOutcome(std::int32_t a_id, std::vector<std::string> a_winners,
+		// Commit only if the auction considered the snapshot still on file.
+		bool SetOutcome(const std::shared_ptr<const Utterance>& a_snapshot,
+			std::vector<std::string> a_winners,
 			std::map<std::string, std::string> a_denied, std::string a_outcome);
 
 		void        Prune(double a_ttlSec, std::size_t a_maxStored);

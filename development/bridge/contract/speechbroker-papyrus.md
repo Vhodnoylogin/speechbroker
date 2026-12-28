@@ -91,6 +91,13 @@ position, so declare that variant separately if needed. This check only uses the
 recognized text. It cannot recover a word lost in recognition, determine the full
 meaning of the phrase or prevent a subscriber from bidding independently.
 
+For a bid linked to a vocabulary phrase, the bridge checks the markers again
+when the bid window closes. A correction or conflicting alternative can
+disqualify a pending bid. The original bid stays in the history. If the
+transcript changes during the decision, the bridge reconsiders it before
+sending events. A later correction does not replay a settled auction. A
+bid without a linked phrase still relies on the subscriber's own checks.
+
 ## Holding
 
 The recognition engine may report that the phrase most likely **did not end** on this piece -

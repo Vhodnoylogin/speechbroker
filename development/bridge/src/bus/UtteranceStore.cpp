@@ -35,19 +35,18 @@ namespace SpeechBroker
 		return id;
 	}
 
-	bool UtteranceStore::Update(std::int32_t a_id, const Utterance& a_utterance)
+	bool UtteranceStore::UpdateRouting(const Utterance& a_utterance)
 	{
 		std::scoped_lock lock(_mutex);
-		return Mutate(a_id, [&](Utterance& item) {
-			// Bids outlive an update: they belong to the utterance, not to the text. The
-			// topic, on the other hand, is ASSIGNED here - the auctioneer writes it when
-			// the utterance is taken in, and keeping the previous one instead is wrong:
-			// there is no previous one, and the topic would stay empty forever. Refining
-			// the text does not touch the topic at all, because that goes through Refine.
-			auto bids = std::move(item.bids);
-			item = a_utterance;
-			item.id = a_id;
-			item.bids = std::move(bids);
+		return Mutate(a_utterance.id, [&](Utterance& item) {
+			// The main thread owns routing. An adapter can refine the
+			// recognition between Find and this update. Never write the
+			// stale snapshot over its words, bids or market receipts.
+			item.topic = a_utterance.topic;
+			item.held = a_utterance.held;
+			item.holdReason = a_utterance.holdReason;
+			item.supersededBy = a_utterance.supersededBy;
+			item.offeredAt = a_utterance.offeredAt;
 			return true;
 		});
 	}
@@ -110,11 +109,18 @@ namespace SpeechBroker
 		});
 	}
 
-	bool UtteranceStore::SetOutcome(std::int32_t a_id, std::vector<std::string> a_winners,
-		std::map<std::string, std::string> a_denied, std::string a_outcome)
+	bool UtteranceStore::SetOutcome(const std::shared_ptr<const Utterance>& a_snapshot,
+		std::vector<std::string> a_winners, std::map<std::string, std::string> a_denied, std::string a_outcome)
 	{
+		if (!a_snapshot || a_snapshot->awarded) {
+			return false;
+		}
 		std::scoped_lock lock(_mutex);
-		return Mutate(a_id, [&](Utterance& item) {
+		const auto current = _items.find(a_snapshot->id);
+		if (current == _items.end() || current->second != a_snapshot) {
+			return false;
+		}
+		return Mutate(a_snapshot->id, [&](Utterance& item) {
 			item.awarded = true;
 			item.winners = std::move(a_winners);
 			item.denied = std::move(a_denied);

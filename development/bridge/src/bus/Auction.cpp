@@ -3,6 +3,7 @@
 #include "core/Log.h"
 
 #include "TopicRouter.h"
+#include "SubscriptionRegistry.h"
 #include "UtteranceStore.h"
 #include "market/MarketRegistry.h"
 #include "Hold.h"
@@ -60,8 +61,14 @@ namespace SpeechBroker
 	std::vector<BidRecord> Auction::Survivors(Result& a_result) const
 	{
 		std::vector<BidRecord> survivors;
+		const auto heard = SubscriptionRegistry::ForVocabulary(_utterance);
 		for (const auto& bid : _utterance.bids) {
-			if (bid.confidence >= Settings::Get().MinConfidence(bid.costClass)) {
+			if (!bid.phrase.empty() && (heard.text.empty() ||
+				    Text::Normalize(bid.phrase).negations != heard.negations)) {
+				// A refinement may have added, removed or moved a negation
+				// since the bid. A manual bid has no phrase to recheck.
+				a_result.denied[bid.ns] = Loc::Get("$SPEECHBROKER_REASON_OTHER_COMMAND");
+			} else if (bid.confidence >= Settings::Get().MinConfidence(bid.costClass)) {
 				survivors.push_back(bid);
 			} else {
 				a_result.denied[bid.ns] = Loc::Get("$SPEECHBROKER_REASON_BELOW_THRESHOLD");
@@ -284,7 +291,7 @@ namespace SpeechBroker
 		// announcement went to another.
 		auto item = *stored;
 		item.topic = TopicRouter::Pick(item);
-		UtteranceStore::Get().Update(a_id, item);
+		UtteranceStore::Get().UpdateRouting(item);
 
 		const auto verdict = Hold::Judge(item);
 		if (!verdict.hold) {
@@ -297,7 +304,7 @@ namespace SpeechBroker
 
 		item.held = true;
 		item.holdReason = verdict.reason;
-		UtteranceStore::Get().Update(a_id, item);
+		UtteranceStore::Get().UpdateRouting(item);
 		Log::Info("$SPEECHBROKER_LOG_HELD", a_id, verdict.reason);
 
 		// The ceiling is not the main path but insurance. Usually the hold ends
@@ -326,7 +333,7 @@ namespace SpeechBroker
 
 		auto item = *stored;
 		item.held = false;
-		UtteranceStore::Get().Update(a_id, item);
+		UtteranceStore::Get().UpdateRouting(item);
 		Log::Info("$SPEECHBROKER_LOG_LET_GO", a_id, a_why);
 		Offer(a_id);
 	}
@@ -343,7 +350,7 @@ namespace SpeechBroker
 			item.supersededBy = a_newId;
 			const bool wasHeld = item.held;
 			item.held = false;
-			UtteranceStore::Get().Update(older, item);
+			UtteranceStore::Get().UpdateRouting(item);
 
 			if (wasHeld) {
 				// Held, and rightly so: the phrase went on and the fragment never went
@@ -379,7 +386,7 @@ namespace SpeechBroker
 		// here: see Receive.
 		auto item = *stored;
 		item.offeredAt = std::chrono::steady_clock::now();
-		UtteranceStore::Get().Update(a_id, item);
+		UtteranceStore::Get().UpdateRouting(item);
 
 		// The tidying happens right here: nothing happens in the store more often
 		// than an utterance does, and a sweeper thread of its own would also have to
@@ -402,8 +409,11 @@ namespace SpeechBroker
 		// one of them, and until that move the two paths run side by side - the
 		// built-in one through the events above, an installed market through its own
 		// callback. Neither can see the other, which is the property the contract
-		// promises, and with no market installed this costs a comparison.
-		MarketRegistry::Get().Offer(item);
+		// promises. A correction may already have arrived while notifying
+		// subscribers. Take one current snapshot for the whole market round.
+		if (auto current = UtteranceStore::Get().Find(a_id)) {
+			MarketRegistry::Get().Offer(*current);
+		}
 		// The readings of the world, once per announced utterance. Nothing else in
 		// the game can show them: a subscriber has to ask for them by key, and a
 		// build whose subscribers were written before the channel existed asks for
@@ -442,8 +452,15 @@ namespace SpeechBroker
 			outcome = Loc::Get("$SPEECHBROKER_WORD_NOBODY");
 		}
 
-		UtteranceStore::Get().SetOutcome(a_id, result.winners, result.denied,
-			outcome + " - " + result.reason);
+		if (!UtteranceStore::Get().SetOutcome(stored, result.winners, result.denied,
+			    outcome + " - " + result.reason)) {
+			// A late bid or a refinement won the race. Reconsider on the
+			// main thread without blocking it or broadcasting a stale award.
+			Scheduler::Get().After(std::chrono::milliseconds::zero(), [a_id]() {
+				MainThread::Post([a_id]() { Auctioneer::Get().Settle(a_id); });
+			});
+			return;
+		}
 
 		// THE NUMBER THAT DECIDED IS PRINTED NEXT TO THE DECISION. The run of
 		// 20.09.2026 reported eight utterances refused as "heard below the

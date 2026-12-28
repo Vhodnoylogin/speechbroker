@@ -88,6 +88,9 @@ namespace SpeechBroker
 		void SetVocabulary(const std::string& a_ns, std::vector<std::string> a_phrases);
 		void ClearVocabulary(const std::string& a_ns);
 
+		// The same evidence must support the initial match and a pending
+		// bid after an adapter has revised its transcript.
+		static Text::Normalized ForVocabulary(const Utterance& a_utterance);
 		VocabularyMatch Match(const std::string& a_ns, const Utterance& a_utterance) const;
 		// Who is in the room: the subscribers of this topic whose vocabularies
 		// recognised the phrase.

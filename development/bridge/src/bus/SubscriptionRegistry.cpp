@@ -7,21 +7,18 @@
 
 namespace SpeechBroker
 {
-	namespace
+	Text::Normalized SubscriptionRegistry::ForVocabulary(const Utterance& a_utterance)
 	{
-		Text::Normalized ForVocabulary(const Utterance& a_utterance)
-		{
-			auto heard = Text::Normalize(a_utterance.text);
-			for (const auto& alternative : a_utterance.alternatives) {
-				const auto other = Text::Normalize(alternative.text);
-				if (!other.text.empty() && other.negations != heard.negations) {
-					// Never guess which reading lost or added a negation. Leave
-					// both available to subscribers, with no vocabulary match.
-					return {};
-				}
+		auto heard = Text::Normalize(a_utterance.text);
+		for (const auto& alternative : a_utterance.alternatives) {
+			const auto other = Text::Normalize(alternative.text);
+			if (!other.text.empty() && other.negations != heard.negations) {
+				// Never guess which reading lost or added a negation. Leave
+				// both available to subscribers, with no vocabulary match.
+				return {};
 			}
-			return heard;
 		}
+		return heard;
 	}
 
 	SubscriptionRegistry& SubscriptionRegistry::Get()
