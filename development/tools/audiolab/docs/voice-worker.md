@@ -263,10 +263,20 @@ An utterance has `utteranceId` equal to the request ID, `language: "ru"`,
 `final: true`, `audioMs`, `startMs`, `endMs`, `text` and ordered `segments`.
 Each segment carries `text`, `startMs`, `endMs`, `score` and `noSpeechProb`.
 Join segment text with one space. Timing refers to the original audio,
-including any discarded wait before microphone onset. While waiting for
-speech, capture retains only 300 ms of pre-roll and three 20 ms blocks for
-onset confirmation. Reads follow cumulative sample positions so a fractional
-number of samples per block does not cause drift. Segment scores,
+including any discarded wait before microphone onset. The capture buffer
+keeps up to 800 ms before three consecutive 20 ms blocks confirm speech.
+This gives a quiet word such as “не” room before a louder verb. If the
+extra lead is entirely digital silence, capture keeps only 300 ms before
+the trigger. Reads follow cumulative sample positions to avoid drift.
+
+For audio up to two seconds long the worker asks Whisper Small to keep up
+to 800 ms of the original sound on either side of detected speech. This
+protects the start of short recordings when the detector fires late.
+Turbo and longer recordings use the decoder's usual padding. Neither
+step guarantees that the model will recognize a quiet word. The worker
+does not insert or remove negations from the transcript.
+
+Segment scores,
 `completeness` and nullable `terminalFall` are estimates. A recording can
 be syntactically unfinished despite a closing pause. The worker rejects a
 missing closing pause at the live limit. For WAV input, an energetic cut

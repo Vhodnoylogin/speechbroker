@@ -249,7 +249,7 @@ missing and one extra token. A refusal reduces the final count and still
 contributes to word edits. Check the number of finals alongside errors
 to distinguish a rejected command from an incorrectly accepted one.
 
-### CPU results, 2026-12-28 UTC
+### CPU baseline before the short input change, 2026-12-28 UTC
 
 All six combinations returned 58 finals and rejected the six interruptions
 and silence. The two models used six CPU threads each and int8 weights.
@@ -291,6 +291,39 @@ created one correction. The earlier speech event carried the original WAV
 hash. Both CPU profiles displayed one response per turn. No game action
 reached the executor. This was an explicit test reply. The worker does
 not detect the verb error automatically.
+
+### Short commands and quiet starts
+
+On the 1,792 ms recording `inside-word.wav`, the detector first marked
+speech at 512 ms. With the default 400 ms of padding it dropped the first
+112 ms. In the CPU Small test the resulting transcript was “Две ремни
+хвапой”. Keeping the original start recovered “Дверьми не хвапай” with
+one verb error. Turbo produced “Дверьми не хлопай” with its defaults.
+The Small change is limited to inputs of at most two seconds. Raising
+the padding for longer recordings broke a correct repeat request, and
+applying it to Turbo introduced a false “не” in a quiet recording.
+
+The capture test uses 360 ms of soft sound, a 400 ms gap and a louder
+onset. The old 300 ms history dropped the entire soft part. The new
+800 ms history preserves all its samples and the original clock. This
+tests the audio path independently of how the decoder interprets it.
+
+Add `--negation` to [check_dialogue.py](check_dialogue.py) to send
+the human recording and a fresh “Не закрывай дверь.” WAV through the
+Autotest client in isolated conversations. The test checks the WAV
+digest, duration, boundaries and exact positions of “не” and “нет”.
+It reports up to one other word substitution separately. Each turn
+should produce one text request for clarification and no game action.
+The test provides this response explicitly.
+
+After the change the six-thread CPU Small worker retained both markers
+in this dialogue check with one other word error per turn. On 2026-12-28
+UTC, `--negation-pairs` at width 3 produced 138 finals, refused all six
+cuts and rejected silence. It preserved the marker on the one negative
+human recording. Of 32 synthesized negatives it lost two markers (“Не
+рискуй” and “Дверьми не хлопай”). No marker was added in 32 positive
+counterparts. One of 16 controls gained an extra “не” in “Теперь покажи
+дневник”. These are decoder errors that can persist in complete audio.
 
 ## Continuous speech
 

@@ -9,6 +9,9 @@ import time
 from .voice import RATE, VoiceError, check_time, require
 
 BLOCK_MS = 20
+ONSET_BLOCKS = 3
+PRE_ROLL_MS = 800
+SILENT_LEAD_MS = 300
 
 
 @contextmanager
@@ -144,7 +147,7 @@ def record(stream, rate, max_ms, deadline, threshold, pause_ms):
 
     # Before onset, retain only the pre-roll and the blocks needed to confirm
     # speech. Do not keep a long idle conversation in memory.
-    history = deque(maxlen=300 // BLOCK_MS + 3)
+    history = deque(maxlen=PRE_ROLL_MS // BLOCK_MS + ONSET_BLOCKS)
     blocks = []
     last = None
     onset = 0
@@ -167,11 +170,17 @@ def record(stream, rate, max_ms, deadline, threshold, pause_ms):
         if last is None:
             history.append(block)
             onset = onset + 1 if loud else 0
-            if onset < 3:
+            if onset < ONSET_BLOCKS:
                 continue
-            begin = n + 1 - len(history)
+            # A short, soft word can precede the first sustained loud
+            # syllable. Keep it even across a hesitation. If the extra
+            # history is digital silence, keep the usual shorter lead.
             blocks.extend(history)
             history.clear()
+            normal = SILENT_LEAD_MS // BLOCK_MS + ONSET_BLOCKS
+            if len(blocks) > normal and not any(np.any(part) for part in blocks[:-normal]):
+                del blocks[:-normal]
+            begin = n + 1 - len(blocks)
         else:
             blocks.append(block)
         if loud:

@@ -109,13 +109,20 @@ class WhisperAdapter(ModelAdapter):
     def recognize(self, pcm, sample_rate: int) -> ModelAnswer:
         started = time.time()
         try:
+            vad = bool(self.settings.get("vadFilter", True))
+            pad = self.settings.get("shortSpeechPadMs")
+            # A short command fits inside one VAD silence interval.
+            # Keep more of its original edges without adding samples or
+            # shifting word timings. Longer recordings retain normal VAD.
+            params = {"speech_pad_ms": pad} if vad and pad and len(pcm) <= 2 * sample_rate else None
             segments, _ = self.model.transcribe(
                 pcm,
                 language=self.settings.get("language") or None,
                 beam_size=int(self.settings.get("beamSize", 1)),
                 word_timestamps=bool(self.settings.get("wordTimestamps", False)),
                 condition_on_previous_text=False,
-                vad_filter=bool(self.settings.get("vadFilter", True)),
+                vad_filter=vad,
+                vad_parameters=params,
                 initial_prompt=self._prompt())
             fragments = []
             for seg in segments:

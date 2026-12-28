@@ -324,7 +324,8 @@ class Voice:
             # The tool must run beside Skyrim on a CPU-only machine as well.
             settings = dict(self.settings, device=self.device,
                             compute="float16" if self.device == "cuda" else "int8", beamSize=3,
-                            usePrompt=False, wordTimestamps=True, vadFilter=True)
+                            usePrompt=False, wordTimestamps=True, vadFilter=True,
+                            shortSpeechPadMs=800 if self.model == "whisper-small" else None)
             adapter = WhisperAdapter(self.model, settings, self.weights)
             try:
                 if self.device == "cuda":

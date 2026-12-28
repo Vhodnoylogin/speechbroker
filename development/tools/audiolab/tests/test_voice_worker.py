@@ -459,6 +459,32 @@ class Audio(unittest.TestCase):
         self.assertEqual((result["text"], result["endMs"]), ("Нет.", 650))
         self.assertIs(judge.call_args.args[0], message)
 
+    def test_short_small_recordings_keep_the_onset_without_changing_other_decodes(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        for name, samples, enabled, expected in (
+                ("whisper-small", 1792 * 16, True, {"speech_pad_ms": 800}),
+                ("whisper-small", 32000, True, {"speech_pad_ms": 800}),
+                ("whisper-small", 32001, True, None),
+                ("whisper-small", 16000, False, None),
+                ("whisper-turbo", 1792 * 16, True, None)):
+            with self.subTest(name=name, samples=samples, enabled=enabled):
+                self.provider.model = name
+                self.provider.recognizer = None
+                with patch.object(WhisperAdapter, "start", return_value=True):
+                    self.provider.load_asr()
+                adapter = self.provider.recognizer
+                adapter.settings["vadFilter"] = enabled
+                adapter.model = Mock()
+                adapter.model.transcribe.return_value = [], None
+                pcm = np.zeros(samples, dtype="float32")
+                self.assertFalse(adapter.recognize(pcm, 16000).failed)
+                args, options = adapter.model.transcribe.call_args
+                self.assertIs(args[0], pcm)
+                self.assertEqual(options["vad_filter"], enabled)
+                self.assertEqual(options.get("vad_parameters"), expected)
+                self.assertIsNone(options["initial_prompt"])
+
     def test_zero_word_confidence_differs_from_no_measurement(self):
         from audiolab.engine.models import WhisperAdapter
 
@@ -633,6 +659,23 @@ class Audio(unittest.TestCase):
                 self.expect_error("model_error", "listen", inputId="mic", maxMs=4000)
             self.assertFalse(self.lock.exists())
             select.assert_not_called()
+
+    def test_soft_first_word_before_onset_survives_with_original_sample_positions(self):
+        # The opening word never reaches the onset threshold. A 400 ms
+        # hesitation before the louder verb used to discard it entirely.
+        quiet = np.zeros((320, 1), dtype="float32")
+        soft = np.tile(np.array([100, -100], dtype="float32"), 160).reshape(-1, 1) / 32768
+        loud = quiet + .06
+        blocks = [quiet] * 100 + [soft] * 18 + [quiet] * 20 + [loud] * 25 + [quiet] * 80
+        stream = Mock()
+        stream.read.side_effect = [(block, False) for block in blocks]
+        pcm, offset = voice_io.record(stream, 16000, 6000, float("inf"), 120, 1600)
+        self.assertEqual(offset, 1960)
+        self.assertEqual(offset + len(pcm) // 16, len(blocks) * 20)
+        self.assertEqual(stream.read.call_count, len(blocks))
+        np.testing.assert_array_equal(pcm[40*16:400*16], np.tile(soft[:, 0], 18))
+        self.assertTrue(np.all(pcm[400*16:800*16] == 0))
+        self.assertTrue(np.all(pcm[800*16:1300*16] == .06))
 
     def test_click_before_speech_and_internal_pause_at_44100(self):
         device = Device(7, "Mic", "Windows WASAPI", 1, 44100)

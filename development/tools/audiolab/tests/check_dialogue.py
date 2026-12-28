@@ -144,6 +144,57 @@ def measure_client(worker, welcome, folder):
           f"real-time factor {sum(elapsed) / duration_ms:.2f}")
 
 
+def negation_edits(reference, heard):
+    """Check the positions of both Russian markers and separately measure spelling."""
+    from audiolab.calibrate import wer, words
+
+    def positions(tokens):
+        return [(i, word) for i, word in enumerate(tokens) if word in ("не", "нет")]
+
+    target, actual = words(reference), words(heard)
+    check(positions(target) and positions(actual) == positions(target), "Missing, added or displaced negation")
+    edits = round(wer(reference, heard) * len(target))
+    check(len(actual) == len(target) and edits <= 1, "Too little context remained around the negation")
+    return edits
+
+
+def negated_turns(worker, voice, folder):
+    """Submit the original human recording and one synthetic command as separate WAV events."""
+    from test_owner_text import Terminal
+
+    original = LAB / "takes/inside-word.wav"
+    reference = original.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
+    recorded = folder / original.name
+    shutil.copyfile(original, recorded)
+    target = folder / "запрет.wav"
+    command = "Не закрывай дверь."
+    rendered = worker.render(command, voice=voice, wav=target)
+    check(rendered["sha256"] == hashlib.sha256(target.read_bytes()).hexdigest(), "Synthetic WAV changed")
+    for label, path, expected in (("recorded", recorded, reference), ("synthetic", target, command)):
+        with wave.open(str(path), "rb") as clip:
+            rate = clip.getframerate()
+            duration = (clip.getnframes() * 1000 + rate - 1) // rate
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with conversation() as session:
+            ack = session.submit("negated-" + label, worker=worker, wav=path)
+            item = session.take()
+            check(item["status"] == "delivered" and item["kind"] == "asr.final"
+                  and item["commandId"] == ack["commandId"], "Negative turn was not delivered")
+            meta = item["metadata"]
+            check(meta["wavSha256"] == digest and meta["audioMs"] == duration
+                  and 0 <= meta["startMs"] < meta["endMs"] <= duration, "WAV identity or timing mismatch")
+            edits = negation_edits(expected, item["text"])
+            prompt = "Повторите, пожалуйста."
+            answer = session.reply(item["commandId"], item["claimId"], prompt, True)
+            terminal = Terminal()
+            check(answer["actionId"] is None
+                  and session.receive(item["commandId"], 0, stream=terminal)["status"] == "displayed"
+                  and session.receive(item["commandId"], 0, stream=terminal)["status"] == "already-delivered"
+                  and terminal.getvalue().count(prompt) == 1 and session.take()["status"] == "waiting",
+                  "Expected one clarification and no game action")
+        print(f"Negation preserved in {label} dialogue, {duration} ms, word edits={edits}")
+
+
 def continuous_speech(worker, voice, target):
     """Send the short test phrases as one WAV across the 30-second ASR window."""
     from audiolab.calibrate import wer, words
@@ -285,6 +336,7 @@ def main():
     parser.add_argument("--measure", action="store_true", help="Also time seven local WAVs via the warm client")
     parser.add_argument("--loopback", action="store_true", help="Also exercise simulated endpoints over v1")
     parser.add_argument("--long", action="store_true", help="Also check one continuous WAV over 30 seconds")
+    parser.add_argument("--negation", action="store_true", help="Check two isolated negative WAV turns")
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
     sys.path[:0] = [str(common / "main"), str(common / "test/tests"), str(LAB), str(LAB / "tests")]
@@ -355,6 +407,8 @@ def main():
               "whole turn delivered, text recovery, "
               "two recorded turns, no replay or game command, "
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
+        if args.negation:
+            negated_turns(worker, args.voice, Path(folder))
         if args.long:
             continuous_speech(worker, args.voice, Path(folder) / "длинная.wav")
     if args.loopback:

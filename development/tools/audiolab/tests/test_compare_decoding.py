@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare_decoding as bench
-from check_dialogue import continuous_speech
+from check_dialogue import continuous_speech, negation_edits
 from dialogue_examples import DIALOGUE
 
 
@@ -86,6 +86,18 @@ class CompareDecoding(unittest.TestCase):
             self.assertEqual(words(positive[2]), [w for w in words(negative[2]) if w != "не"])
         self.assertTrue(all(row[0] == "controls" for row in batch[64:]))
         np.testing.assert_array_equal(batch[0][1], [-32767 / 32768, 0, 32767 / 32768])
+
+
+class NegatedTurns(unittest.TestCase):
+    def test_preserved_marker_and_wrong_verb_are_reported_separately(self):
+        reference = "Не закрывай дверь."
+        self.assertEqual(negation_edits(reference, "НЕ закрывай дверь!"), 0)
+        self.assertEqual(negation_edits(reference, "Не закрывает дверь."), 1)
+        self.assertEqual(negation_edits("Дверьми не хлопай", "Дверьми не хвапай."), 1)
+        for text in ("Закрывай дверь.", "Закрывай не дверь.", "Мне закрывай дверь.",
+                     "Нет, закрывай дверь.", "Не закрывай не дверь.", "Не.", "Не трогай рычаг."):
+            with self.subTest(text=text), self.assertRaises(RuntimeError):
+                negation_edits(reference, text)
 
 
 class ContinuousSpeech(unittest.TestCase):
