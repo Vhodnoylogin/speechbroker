@@ -196,6 +196,7 @@ int main(int a_count, char** a_values)
 	options.preload = arguments.preload;
 	options.device = arguments.device;
 	options.language = arguments.language;
+	options.modelId = arguments.modelId;
 	options.beamSize = arguments.beamSize;
 	options.threads = arguments.threads;
 
@@ -291,7 +292,8 @@ int main(int a_count, char** a_values)
 				const auto began = std::chrono::steady_clock::now();
 				std::vector<Child::Piece> pieces;
 				std::string failed;
-				const bool ok = recogniser->Recognise(request.samples, 16000, pieces, failed);
+				const bool ok = recogniser->Recognise(request.samples, 16000, pieces, failed,
+					request.deadlineMs);
 
 				Wire::Reply reply;
 				reply.utteranceId = request.utteranceId;

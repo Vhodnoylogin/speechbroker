@@ -28,6 +28,7 @@
 // mismatch, not a model that answers rubbish.
 
 #include "Recogniser.h"
+#include "VocabularyPrompt.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 	#define WIN32_LEAN_AND_MEAN
@@ -414,20 +415,12 @@ namespace WhisperRu::Child
 				// searches. Clipping already happened in the shim, against the
 				// contract's ceiling and the settings, because a long prompt
 				// competes for the same window that has to hold the answer.
-				m_prompt.clear();
-				for (const auto& one : a_phrases) {
-					if (one.empty()) {
-						continue;
-					}
-					if (!m_prompt.empty()) {
-						m_prompt += ", ";
-					}
-					m_prompt += one;
-				}
+				m_prompt.Set(m_options, a_phrases);
 			}
 
 			bool Recognise(const std::vector<float>& a_samples, std::int32_t a_sampleRate,
-				std::vector<Piece>& a_pieces, std::string& a_failed) override
+				std::vector<Piece>& a_pieces, std::string& a_failed,
+				std::uint32_t a_deadlineMs) override
 			{
 				a_pieces.clear();
 
@@ -449,6 +442,31 @@ namespace WhisperRu::Child
 					return true;
 				}
 
+				using Clock = std::chrono::steady_clock;
+				const auto began = Clock::now();
+				if (!Decode(a_samples, m_prompt.First(), a_pieces, a_failed)) {
+					return false;
+				}
+				const auto took = std::chrono::ceil<std::chrono::milliseconds>(Clock::now() - began);
+				if (m_prompt.Review(a_pieces, took, a_deadlineMs)) {
+					std::vector<Piece> original;
+					if (!Decode(a_samples, m_prompt.list, original, a_failed)) {
+						a_pieces.clear();
+						return false;
+					}
+					// Revert to the original reading as a whole. Never copy
+					// individual words between different time alignments.
+					if (original.size() == 1) {
+						a_pieces = std::move(original);
+					}
+				}
+				return true;
+			}
+
+		private:
+			bool Decode(const std::vector<float>& a_samples, const std::string& a_prompt,
+				std::vector<Piece>& a_pieces, std::string& a_failed)
+			{
 				const bool beams = m_options.beamSize > 1;
 				auto* params = m_api.fullDefaults(
 					beams ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
@@ -481,8 +499,8 @@ namespace WhisperRu::Child
 				if (!m_options.language.empty()) {
 					params->language = m_options.language.c_str();
 				}
-				if (!m_prompt.empty()) {
-					params->initial_prompt = m_prompt.c_str();
+				if (!a_prompt.empty()) {
+					params->initial_prompt = a_prompt.c_str();
 				}
 
 				const int rc = m_api.full(m_context, *params, a_samples.data(),
@@ -518,7 +536,6 @@ namespace WhisperRu::Child
 				return true;
 			}
 
-		private:
 			// THE TRAP THAT COSTS AN AFTERNOON IF IT IS NOT WRITTEN DOWN.
 			//
 			// whisper.dll computes nothing by itself. Since ggml went modular,
@@ -667,7 +684,7 @@ namespace WhisperRu::Child
 			whisper_context*         m_context{ nullptr };
 			std::filesystem::path    m_weightsFile;
 			Options                  m_options;
-			std::string              m_prompt;
+			VocabularyPrompt         m_prompt;
 		};
 	}
 

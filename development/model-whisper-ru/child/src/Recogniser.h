@@ -70,6 +70,7 @@ namespace WhisperRu::Child
 			std::vector<std::filesystem::path> preload;
 			std::string                        device;
 			std::string                        language;
+			std::string                        modelId;
 			std::int32_t                       beamSize{ 5 };
 			std::int32_t                       threads{ 0 };
 		};
@@ -96,7 +97,8 @@ namespace WhisperRu::Child
 		// trim it to nothing, and do not try to recognise the probe - the honest
 		// answer to silence is no fragments at all.
 		virtual bool Recognise(const std::vector<float>& a_samples, std::int32_t a_sampleRate,
-			std::vector<Piece>& a_pieces, std::string& a_failed) = 0;
+			std::vector<Piece>& a_pieces, std::string& a_failed,
+			std::uint32_t a_deadlineMs = 0) = 0;
 	};
 
 	// The one implementation: whisper.cpp's C API, loaded from a DLL by full

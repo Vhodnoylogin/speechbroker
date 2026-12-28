@@ -53,6 +53,26 @@ hurt — the contract forbids the policy change inside the game because the mod 
 somebody else's — but a dependency found by a search is one nobody can name afterwards, and *which
 cudnn did it actually load* is the question this whole design exists to be able to answer.
 
+## Russian Small vocabulary
+
+With `whisper-ru-small` and language `ru`, the child presents the phrases as
+separate sentences to Whisper. It capitalizes the first Russian letter at the
+start of a phrase and keeps the remaining spelling. Ending a comma-separated
+prompt with an unfinished list biased the test command “Не закрывай дверь”
+towards “не закрывает дверь”.
+
+For one fragment with a token score below two thirds, the child can read the
+same buffer again using the original list. This retains an alternative that
+preserved “не” on a human recording. The threshold is a tuning choice measured
+on CPU. It does not certify meaning. A single fragment from this second read
+replaces the first one with all its own timings and scores. Empty or multi-part
+second readings leave the first intact. No words are inserted into a result.
+
+A positive `deadlineMs` must exceed twice the measured time of the first
+read to attempt another. This estimate cannot bound native inference time.
+One request still produces one reply. An empty vocabulary, other languages and
+the Turbo profile keep their usual single read.
+
 ## What is here
 
 The protocol, the framing, the exit codes, the parent watchdog, the binary-mode pipes, the argument
