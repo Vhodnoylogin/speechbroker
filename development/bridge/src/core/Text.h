@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace SpeechBroker
 {
@@ -19,13 +22,18 @@ namespace SpeechBroker
 		// Splitting UTF-8 into code points. A broken byte is skipped, not fatal.
 		static std::u32string Decode(const std::string& a_text);
 
-		// Folding: drop the case, throw out the punctuation, squeeze the spaces. To
-		// be done once - when the vocabulary is declared, not on every question.
-		static std::u32string Normalize(const std::string& a_text);
+		enum class Negation { Ne, Net };
+		struct Normalized
+		{
+			std::u32string                                 text;
+			std::vector<std::pair<std::size_t, Negation>> negations;
+		};
 
-		// Likeness without outside libraries: edit distance taken as a share of the
-		// length. For commands and short phrases that is enough.
-		static float Similarity(const std::u32string& a_left, const std::u32string& a_right);
+		// Fold once per vocabulary entry, retaining positions of Russian
+		// negations before punctuation is discarded.
+		static Normalized Normalize(const std::string& a_text);
+
+		static float Similarity(const Normalized& a_left, const Normalized& a_right);
 
 	private:
 		static char32_t Lower(char32_t a_point);

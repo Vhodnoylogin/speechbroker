@@ -73,6 +73,20 @@ recipient: there is no name in the event, and each participant asks `IsWinner` o
 for itself. The three names are kept for their condition: `SpeechBroker_Award` stays silent when nobody
 won, `SpeechBroker_Denied` when nobody was refused, and `SpeechBroker_Settled` always sounds.
 
+## Russian negation in vocabulary matches
+
+Declare affirmative and negative commands separately. For each candidate the bridge
+compares the positions of standalone `не` and `нет` tokens before scoring spelling
+similarity. Punctuation counts as a word boundary. A missing, added, moved or
+different marker excludes that candidate from the score and margin. If no phrase
+matches, `GetVocabularyMatch` returns an empty string and both numbers are zero.
+
+For example, `не закрывай дверь` cannot match `закрой дверь`. Words such as `мне`
+and `небо` contain no marker. Adding `пожалуйста` before a negation changes its
+position, so declare that variant separately if needed. This check only uses the
+recognized text. It cannot recover a word lost in recognition, determine the full
+meaning of the phrase or prevent a subscriber from bidding independently.
+
 ## Holding
 
 The recognition engine may report that the phrase most likely **did not end** on this piece -

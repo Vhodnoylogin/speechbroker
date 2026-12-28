@@ -20,6 +20,14 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(speechbroker-vocabulary-negation ../src/test/vocabulary-negation.cpp)
+    target_link_libraries(speechbroker-vocabulary-negation PRIVATE speechbroker-core)
+    if(MSVC)
+        target_compile_options(speechbroker-vocabulary-negation PRIVATE
+            /W4 /WX /permissive- /Zc:preprocessor /EHsc /utf-8)
+    endif()
+    add_test(NAME vocabulary-negation COMMAND speechbroker-vocabulary-negation)
+
     add_executable(speechbroker-adapter-lifecycle
         ../src/test/adapter-lifecycle.cpp ../src/wire/AdapterHost.cpp)
     target_link_libraries(speechbroker-adapter-lifecycle PRIVATE speechbroker-core)

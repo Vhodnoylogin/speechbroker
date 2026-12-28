@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Text.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -62,7 +64,7 @@ namespace SpeechBroker
 	struct Phrase
 	{
 		std::string    text;        // as the mod declared it - this is what goes back out
-		std::u32string normalized;  // this is what we compare by
+		Text::Normalized normalized;
 	};
 
 	// Who is subscribed to what and which phrases they declared. The vocabularies
@@ -117,7 +119,7 @@ namespace SpeechBroker
 		// A match against the vocabulary of one record. Pulled out because it is asked
 		// about in two ways - about one subscriber and about the whole room - and two
 		// copies of one loop would have found time to drift apart.
-		static VocabularyMatch BestOf(const Entry& a_entry, const std::u32string& a_text);
+		static VocabularyMatch BestOf(const Entry& a_entry, const Text::Normalized& a_text);
 
 		// Whether the announcement of such a topic reaches this subscriber.
 		static bool Hears(const Entry& a_entry, const std::string& a_topic);

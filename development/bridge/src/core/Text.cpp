@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <vector>
 
 namespace SpeechBroker
@@ -61,10 +62,9 @@ namespace SpeechBroker
 
 	bool Text::IsSpace(char32_t a_point)
 	{
-		// The whitespace ones by number: tab, line feed, carriage return and the
-		// non-breaking space.
-		return a_point == U' ' || a_point == 0x09 || a_point == 0x0A ||
-		       a_point == 0x0D || a_point == 0x00A0;
+		return a_point == U' ' || (a_point >= 0x09 && a_point <= 0x0D) ||
+		       a_point == 0x00A0 || (a_point >= 0x2000 && a_point <= 0x200A) ||
+		       a_point == 0x202F || a_point == 0x3000;
 	}
 
 	bool Text::IsPunct(char32_t a_point)
@@ -80,28 +80,56 @@ namespace SpeechBroker
 		       a_point == 0x2026;
 	}
 
-	std::u32string Text::Normalize(const std::string& a_text)
+	Text::Normalized Text::Normalize(const std::string& a_text)
 	{
-		std::u32string out;
+		Normalized result;
+		auto& out = result.text;
+		std::size_t start = 0;
+		std::size_t index = 0;
+		const auto finishWord = [&]() {
+			if (start == out.size()) {
+				return;
+			}
+			auto word = std::u32string_view(out).substr(start);
+			if (word.ends_with(U'\u0301')) {  // Optional written stress.
+				word.remove_suffix(1);
+			}
+			if (word == U"не" || word == U"нет") {
+				result.negations.emplace_back(index, word == U"не" ? Negation::Ne : Negation::Net);
+			}
+			++index;
+		};
+
 		for (const auto point : Decode(a_text)) {
-			if (IsSpace(point)) {
-				if (!out.empty() && out.back() != U' ') {
+			const bool space = IsSpace(point);
+			if (space || IsPunct(point)) {
+				// Punctuation separates tokens even in "не,закрывай". Keep
+				// the usual punctuation folding for the edit distance.
+				finishWord();
+				if (space && !out.empty() && out.back() != U' ') {
 					out.push_back(U' ');
 				}
-			} else if (!IsPunct(point)) {
+				start = out.size();
+			} else {
 				out.push_back(Lower(point));
 			}
 		}
+		finishWord();
 		while (!out.empty() && out.back() == U' ') {
 			out.pop_back();
 		}
-		return out;
+		return result;
 	}
 
-	// Likeness of strings without outside libraries: edit distance taken as a
-	// share of the length. For commands and short phrases that is enough.
-	float Text::Similarity(const std::u32string& a_left, const std::u32string& a_right)
+	float Text::Similarity(const Normalized& a_heard, const Normalized& a_declared)
 	{
+		// A short negation costs very few edits even when it reverses a
+		// command. Exclude the candidate before computing score and margin.
+		if (a_heard.negations != a_declared.negations) {
+			return 0.0f;
+		}
+		const auto& a_left = a_heard.text;
+		const auto& a_right = a_declared.text;
 		if (a_left.empty() || a_right.empty()) {
 			return 0.0f;
 		}
@@ -127,5 +155,5 @@ namespace SpeechBroker
 		const auto distance = static_cast<float>(previous[a_right.size()]);
 		const auto longest = static_cast<float>(std::max(a_left.size(), a_right.size()));
 		return std::max(0.0f, 1.0f - distance / longest);
-		}
+	}
 }

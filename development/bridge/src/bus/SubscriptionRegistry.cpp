@@ -66,7 +66,7 @@ namespace SpeechBroker
 	}
 
 	VocabularyMatch SubscriptionRegistry::BestOf(const Entry& a_entry,
-		const std::u32string& a_text)
+		const Text::Normalized& a_text)
 	{
 		VocabularyMatch best;
 		float           second = 0.0f;
