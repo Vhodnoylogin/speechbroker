@@ -49,13 +49,15 @@ namespace
 
 int main(int argc, char** argv)
 {
-	const bool radio = argc == 8 && std::string_view(argv[7]) == "--radio";
-	const bool two = radio || (argc == 8 && std::string_view(argv[7]) == "--twice");
-	if (argc != 7 && !two) {
-		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice|--radio]\n", stderr);
+	const std::string_view mode = argc == 8 ? argv[7] : "";
+	const bool negative = mode == "--negation";
+	const bool radio = mode == "--radio" || negative;
+	if (argc != 7 && !radio && mode != "--twice") {
+		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice|--radio|--negation]\n",
+			stderr);
 		return 2;
 	}
-	const std::size_t expected = two ? 2 : 1;
+	const std::size_t expected = negative ? 3 : argc == 8 ? 2 : 1;
 	const auto root = fs::canonical(argv[1]);
 	const auto relative = [&](const fs::path& path) {
 		const auto rel = fs::canonical(path).lexically_relative(root);
@@ -167,7 +169,8 @@ int main(int argc, char** argv)
 		const auto& best = slice.hypotheses.front();
 		std::printf("piece=%d refines=%d model=%s latencyMs=%d score=%.3f complete=%.3f text=%s\n",
 			slice.id, slice.refines, best.model.c_str(), best.latencyMs, best.score, slice.complete, best.text.c_str());
-		const auto* phrase = radio && i == 1 ? "проверка связи" : "закрой дверь";
+		const auto* phrase = negative && i == 1 ? "не закрывай дверь" :
+		                     radio && i + 1 == expected ? "проверка связи" : "закрой дверь";
 		if (best.latencyMs <= 0 || best.model != model.id || best.Key() != phrase) {
 			return 6;
 		}

@@ -83,20 +83,24 @@ def encode_wav(samples):
     return stream.getvalue()
 
 
-def radio_samples(path):
+def worker_samples(path):
     """Use one complete WAV produced by the worker, with no trailing chunks."""
     samples = samples_from(path)
     if path.stat().st_size != 44 + len(samples) or path.read_bytes() != encode_wav(samples) or not any(samples):
-        raise ValueError("Invalid radio self-test WAV")
+        raise ValueError("Invalid voice worker WAV")
     return samples
 
 
-def recording_bytes(lead_seconds, turns=1, radio=None):
+def recording_bytes(lead_seconds, turns=1, radio=None, *, negative=None):
     """Provide time for a fresh world, Papyrus registration and model startup."""
-    if turns not in (1, 2) or not 5 <= lead_seconds <= 120 or (radio is not None and turns != 2):
+    if (turns not in (1, 2, 3) or not 5 <= lead_seconds <= 120
+            or (negative is not None) != (turns == 3) or (turns == 3 and radio is None)
+            or (turns == 1 and radio is not None)):
         raise ValueError("Invalid test recording length")
     door = samples_from(TAKE)
     clips = [door] * turns if radio is None else [door, radio]
+    if negative is not None:
+        clips.insert(1, negative)
     speech = bytes(BYTES_PER_SECOND * TURN_GAP_SECONDS).join(clips)
     return encode_wav(bytes(BYTES_PER_SECOND * lead_seconds) + speech + bytes(BYTES_PER_SECOND * 3))
 
@@ -108,8 +112,8 @@ def recording(target, lead_seconds, turns=1):
 
 
 def scenario(edition, lead_seconds, turns=1, *, radio=False):
-    if radio and turns != 2:
-        raise ValueError("The radio check follows one recorded door command")
+    if (radio and turns not in (2, 3)) or (not radio and turns not in (1, 2)):
+        raise ValueError("The radio check must close the two- or three-turn replay")
     vr = edition == "vr"
     cell = "RealmLorkhan" if vr else "QASmoke"
     plan = {"schemaVersion": 1, "name": "Speech Broker native WAV and Papyrus",
@@ -152,8 +156,11 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
     scope = {"first": 1, "last": 4}
     timeout = lead_seconds + 12 + (turns - 1) * (TURN_GAP_SECONDS + 10)
     if radio:
+        # A third turn inserts a prohibition before the radio check.
+        # Wait for both positive controls. The verifier must independently
+        # prove a settled no-bid outcome and no winners on the middle turn.
         read("Wait for two completed awards", "bid_outcomes",
-             [{"path": "speech.auction.awardedCount", "equals": turns}], timeout,
+             [{"path": "speech.auction.awardedCount", "equals": 2}], timeout,
              idRange=scope, subscriberNamespaces=["DemoGreedy", "DemoShared"])
     else:
         match = {"idRange": scope, "namespace": "DemoGreedy", "minimumVocabularyScoreExclusive": 0.5}
@@ -161,7 +168,7 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
              [{"path": "speech.recognition.doorTextCount", "equals": turns}], timeout, **match)
         read("Require a winning bid from Papyrus", "door_awards",
              [{"path": "speech.auction.doorGreedyAwardCount", "equals": turns}], 10, **match)
-    read("Inspect the winning utterances", "utterances",
+    read("Inspect all three utterances" if turns == 3 else "Inspect the winning utterances", "utterances",
          [{"path": "speech.utterances.records", "type": "array"}], idRange=scope)
     return plan
 
@@ -171,28 +178,34 @@ def main():
     parser.add_argument("--edition", choices=("se", "vr"), required=True)
     parser.add_argument("--output", type=Path, required=True, help="New test input directory")
     parser.add_argument("--lead-seconds", type=int, default=55)
-    parser.add_argument("--turns", type=int, choices=(1, 2), default=1,
-                        help="Replay one or two commands in separate turns")
-    parser.add_argument("--radio-wav", type=Path, help="Use Polygon's radio self-test as the second command")
+    parser.add_argument("--turns", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--radio-wav", type=Path, help="End with Polygon's radio self-test")
+    parser.add_argument("--negative-wav", type=Path, help="Insert 'Не закрывай дверь.' before the radio check")
     parser.add_argument("--papyrus", action="store_true", help="Also prepare test-only sources in psc/")
     args = parser.parse_args()
     if not 5 <= args.lead_seconds <= 120:
         parser.error("Use a lead of 5 to 120 seconds")
-    if args.radio_wav and args.turns != 2:
-        parser.error("--radio-wav requires --turns 2")
+    if args.turns == 3 and not (args.radio_wav and args.negative_wav):
+        parser.error("--turns 3 requires --negative-wav and --radio-wav")
+    if args.negative_wav and args.turns != 3:
+        parser.error("--negative-wav requires --turns 3")
+    if args.radio_wav and args.turns == 1:
+        parser.error("--radio-wav requires --turns 2 or 3")
     documents = cpu_settings()
     documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns, radio=bool(args.radio_wav))
     scripts = papyrus_sources() if args.papyrus else {}
     # Resolve the large-file dependency before creating anything on disk.
     try:
-        radio = radio_samples(args.radio_wav) if args.radio_wav else None
-        wav = recording_bytes(args.lead_seconds, args.turns, radio)
+        radio = worker_samples(args.radio_wav) if args.radio_wav else None
+        negative = worker_samples(args.negative_wav) if args.negative_wav else None
+        wav = recording_bytes(args.lead_seconds, args.turns, radio, negative=negative)
     except (FileNotFoundError, EOFError, wave.Error, ValueError):
-        parser.error("Expected a materialized Git LFS door take and any radio WAV in mono PCM16 at 16 kHz")
+        parser.error("Expected a materialized Git LFS door take and worker WAVs in mono PCM16 at 16 kHz")
     args.output.mkdir(parents=True, exist_ok=False)
-    if radio is not None:
-        with (args.output / "radio-check.wav").open("xb") as stream:
-            stream.write(encode_wav(radio))
+    for name, samples in (("radio-check.wav", radio), ("negative-check.wav", negative)):
+        if samples is not None:
+            with (args.output / name).open("xb") as stream:
+                stream.write(encode_wav(samples))
     with (args.output / "speech-test.wav").open("xb") as stream:
         stream.write(wav)
     if scripts:

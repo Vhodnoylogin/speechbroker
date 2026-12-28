@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_build
 import check_capture
 import game_check
+import prepare_trial
 import verify_game
 
 
@@ -176,9 +177,34 @@ class FixtureTests(unittest.TestCase):
             for bad in (source.read_bytes() + b"extra", game_check.encode_wav(bytes(500))):
                 source.write_bytes(bad)
                 with self.assertRaises(ValueError):
-                    game_check.radio_samples(source)
+                    game_check.worker_samples(source)
             with self.assertRaises(ValueError):
                 game_check.recording_bytes(10, 1, samples)
+
+    def test_prohibition_is_between_positive_controls_and_pinned_by_the_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            first, middle, last = b"\x03\x10" * 8000, b"\x02\x10" * 9000, b"\x01\x10" * 12000
+            door, negative, radio = [base / f"{name}.wav" for name in ("door", "negative", "radio")]
+            for path, data in ((door, first), (negative, middle), (radio, last)):
+                path.write_bytes(game_check.encode_wav(data))
+            target = base / "prepared"
+            args = ["game_check.py", "--edition", "vr", "--output", str(target), "--turns", "3",
+                    "--negative-wav", str(negative), "--radio-wav", str(radio), "--lead-seconds", "10"]
+            with patch.object(game_check, "TAKE", door), patch.object(sys, "argv", args):
+                game_check.main()
+                self.assertEqual(prepare_trial.check_replay(target, "vr"), 3)
+                gap = bytes(game_check.BYTES_PER_SECOND * game_check.TURN_GAP_SECONDS)
+                samples = bytes(320000) + first + gap + middle + gap + last + bytes(96000)
+                self.assertEqual((target / "speech-test.wav").read_bytes(), game_check.encode_wav(samples))
+                plan = json.loads((target / "scenario.json").read_text(encoding="utf-8"))
+                self.assertEqual(plan["steps"][-2]["assert"], [{"path": "speech.auction.awardedCount", "equals": 2}])
+                (target / "negative-check.wav").write_bytes(game_check.encode_wav(last))
+                with self.assertRaisesRegex(ValueError, "unmodified test recording"):
+                    prepare_trial.check_replay(target, "vr")
+            for turns, final, inserted in ((1, None, middle), (2, last, middle), (3, None, middle), (3, last, None)):
+                with self.assertRaises(ValueError):
+                    game_check.recording_bytes(10, turns, final, negative=inserted)
 
     def test_library_format_matters_even_under_the_right_name(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -340,7 +366,7 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_game.check_record(dict(row, text="другие слова"))
 
-    def test_radio_requires_two_bids_an_actual_tie_and_one_recipient(self):
+    def radio_records(self):
         radio = dict(self.record, id=2, winner="DemoShared", text="Проверка связи.", latencyMs=1750,
                      subscribers={"DemoGreedy": {"vocabularyScore": 1.0, "denial": "проиграл, а делиться отказался"},
                                   "DemoShared": {"vocabularyScore": 1.0, "denial": ""}},
@@ -349,6 +375,40 @@ class ResultTests(unittest.TestCase):
         awards = [dict(id=row["id"], text=row["text"], winners=[row["winner"]]) for row in rows]
         steps = self.steps[:2] + [dict(self.steps[2], observation="speech.bid_outcomes", records=awards),
                                   dict(self.steps[4], records=rows), self.steps[-1]]
+        return steps, awards, radio
+
+    def test_negative_turn_needs_the_word_no_match_and_a_completed_no_bid_auction(self):
+        steps, awards, radio = self.radio_records()
+        radio["id"] = awards[1]["id"] = 3
+        row = dict(self.record, id=2, text="Не закрывай дверь!", winner="", outcome="никто - никто не заявился",
+                   subscribers={name: dict(vocabularyScore=0, denial="") for name in ("DemoGreedy", "DemoShared")})
+        steps[3]["records"].insert(1, row)
+        awards.insert(1, dict(id=2, text=row["text"], winners=[]))
+
+        def check(data):
+            return verify_game.verify(self.receipt, self.state, data, 3, radio=True, published_ids=[1, 2, 3])
+
+        self.assertEqual(check(steps), [(2250, 1.0), (2250, 0.0), (1750, 1.0)])
+        for key, bad in (("text", "Закрывай дверь!"), ("text", "Не открывай дверь."),
+                         ("outcome", ""), ("outcome", "никто - слишком тихо"), ("winner", "DemoGreedy")):
+            changed = copy.deepcopy(steps)
+            changed[3]["records"][1][key] = bad
+            if key == "text":
+                changed[2]["records"][1]["text"] = bad
+            with self.subTest(field=key, value=bad), self.assertRaises(ValueError):
+                check(changed)
+        for name in ("DemoGreedy", "DemoShared"):
+            for key, bad in (("vocabularyScore", 0.1), ("vocabularyScore", False), ("denial", "no")):
+                changed = copy.deepcopy(steps)
+                changed[3]["records"][1]["subscribers"][name][key] = bad
+                with self.subTest(name=name, key=key), self.assertRaises(ValueError):
+                    check(changed)
+        awards[1]["winners"] = ["DemoShared"]
+        with self.assertRaisesRegex(ValueError, "recipient list"):
+            check(steps)
+
+    def test_radio_requires_two_bids_an_actual_tie_and_one_recipient(self):
+        steps, awards, radio = self.radio_records()
 
         def check(data):
             return verify_game.verify(self.receipt, self.state, data, 2, radio=True, published_ids=[1, 2])

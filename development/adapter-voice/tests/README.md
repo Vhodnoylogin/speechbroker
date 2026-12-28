@@ -85,6 +85,18 @@ For two different commands use `--turns 2 --radio-wav $radio` with
 for the second input. The standalone check verifies the two different
 recognized phrases in order. The game checks the recipients.
 
+For [three turns](../../bridge/src/test/autotest/README.md#prohibition-between-two-positive-controls)
+use `--turns 3 --negative-wav $negative --radio-wav $radio` in the generator
+and pass `--negation` to the replay executable. This requires the full phrase
+“Не закрывай дверь” between the recorded door command and the radio check.
+
+A CPU run on 2026-12-28 UTC with the decoder from `a942e7b`, four threads,
+five-second lead and the Irina voice received all 409,602 samples in six
+passes. The original vocabulary prompt produced “не закрывает дверь”.
+The particle survived, but the verb changed. The replay returned 6 despite
+the intact recording and three distinct publications. Keep the exact
+phrase check separate from the bridge's no-bid check.
+
 On 2026-12-27 (UTC) the mixed recording with SHA-256 prefix `e675dd792ded`
 delivered all 1,084,580 samples in four passes. The model reported
 2663 ms for the recorded command and 3352 ms for the synthesized phrase.

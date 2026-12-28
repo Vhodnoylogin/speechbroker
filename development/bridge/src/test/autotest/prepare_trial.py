@@ -37,17 +37,21 @@ def check_replay(fixture, edition):
     if plan["cell"] != game_check.scenario(edition, 55)["cell"]:
         raise ValueError("The test scenario and connection must use the same edition")
     wav = fixture / "speech-test.wav"
-    second = fixture / "radio-check.wav"
-    radio = game_check.radio_samples(second) if second.exists() else None
+    final, middle = fixture / "radio-check.wav", fixture / "negative-check.wav"
+    radio = game_check.worker_samples(final) if final.exists() else None
+    negative = game_check.worker_samples(middle) if middle.exists() else None
+    choices = (1, 2) if radio is None else (2,)
+    if negative is not None:
+        choices = (3,)
     # Infer the lead from the generated clip length. Confirm every byte,
     # including the original take, silence between turns and the WAV header.
-    for turns in ((1, 2) if radio is None else (2,)):
-        shortest = game_check.recording_bytes(5, turns, radio)
+    for turns in choices:
+        shortest = game_check.recording_bytes(5, turns, radio, negative=negative)
         extra, remainder = divmod(wav.stat().st_size - len(shortest), game_check.BYTES_PER_SECOND)
         lead = 5 + extra
         if remainder or not 5 <= lead <= 120:
             continue
-        expected = game_check.recording_bytes(lead, turns, radio)
+        expected = game_check.recording_bytes(lead, turns, radio, negative=negative)
         if digest(wav) != hashlib.sha256(expected).hexdigest():
             continue
         if canonical(plan) != canonical(game_check.scenario(edition, lead, turns, radio=radio is not None)):

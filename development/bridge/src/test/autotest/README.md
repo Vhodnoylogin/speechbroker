@@ -192,6 +192,26 @@ checks each radio bid's score, the localized reason for the shared
 award and the reason the exclusive subscriber lost. This distinguishes
 a tie won by `DemoShared` from an uncontested award.
 
+### Prohibition between two positive controls
+
+Use a fresh `$negative` WAV and the radio WAV from the previous example.
+Use a separate input directory for each edition.
+
+```powershell
+python -IB -X utf8 "$runner/run.py" polygon self-test --broker $broker --wav $negative --text "Не закрывай дверь."
+if ($LASTEXITCODE) { throw 'Negative command self-test failed' }
+python -IB -X utf8 game_check.py --edition se --turns 3 --negative-wav $negative --radio-wav $radio --output $inputDir
+if ($LASTEXITCODE) { throw 'Invalid three-turn recording' }
+```
+
+Use `--turns 3 --fixture $inputDir` with `verify_game.py`. Require the
+recorded door command first, the prohibition second and the radio tie
+last. The two awards in the scenario prove only that polling can stop.
+The verifier separately requires the entire second phrase including
+“не”, zero vocabulary scores, empty denial reasons, no recipient and a
+settled outcome reporting **no bids**. An empty list of winners while
+the auction is still open is insufficient. No device input is needed.
+
 ### Local checks on 2026-12-27 (UTC)
 
 Autotest 0.6.0a6, CPU, recorded Russian command “Закрой дверь.”, no devices.
