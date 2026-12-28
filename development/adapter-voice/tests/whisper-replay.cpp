@@ -50,14 +50,15 @@ namespace
 int main(int argc, char** argv)
 {
 	const std::string_view mode = argc == 8 ? argv[7] : "";
-	const bool negative = mode == "--negation";
+	const bool paired = mode == "--paired-negation";
+	const bool negative = mode == "--negation" || paired;
 	const bool radio = mode == "--radio" || negative;
 	if (argc != 7 && !radio && mode != "--twice") {
-		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice|--radio|--negation]\n",
+		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice|--radio|--negation|--paired-negation]\n",
 			stderr);
 		return 2;
 	}
-	const std::size_t expected = negative ? 3 : argc == 8 ? 2 : 1;
+	const std::size_t expected = paired ? 4 : negative ? 3 : argc == 8 ? 2 : 1;
 	const auto root = fs::canonical(argv[1]);
 	const auto relative = [&](const fs::path& path) {
 		const auto rel = fs::canonical(path).lexically_relative(root);
@@ -169,9 +170,25 @@ int main(int argc, char** argv)
 		const auto& best = slice.hypotheses.front();
 		std::printf("piece=%d refines=%d model=%s latencyMs=%d score=%.3f complete=%.3f text=%s\n",
 			slice.id, slice.refines, best.model.c_str(), best.latencyMs, best.score, slice.complete, best.text.c_str());
-		const auto* phrase = negative && i == 1 ? "не закрывай дверь" :
+		if (best.latencyMs <= 0 || best.model != model.id) {
+			return 6;
+		}
+		const auto key = best.Key();
+		if (paired && i == 1) {
+			constexpr std::string_view prefix = "дверьми не ";
+			if (!key.starts_with(prefix)) {
+				return 6;
+			}
+			const auto verb = std::string_view(key).substr(prefix.size());
+			if (verb.empty() || verb == "не" || verb == "нет" || verb.find(' ') != verb.npos) {
+				return 6;
+			}
+			std::printf("recordedMarker=preserved exactVerb=%d\n", verb == "хлопай");
+			continue;
+		}
+		const auto* phrase = negative && i + 2 == expected ? "не закрывай дверь" :
 		                     radio && i + 1 == expected ? "проверка связи" : "закрой дверь";
-		if (best.latencyMs <= 0 || best.model != model.id || best.Key() != phrase) {
+		if (key != phrase) {
 			return 6;
 		}
 	}

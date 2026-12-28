@@ -8,6 +8,7 @@ import wave
 
 DEVELOPMENT = Path(__file__).resolve().parents[4]
 TAKE = DEVELOPMENT / "tools" / "audiolab" / "takes" / "door-closed.wav"
+RECORDED = TAKE.with_name("inside-word.wav")
 TURN_GAP_SECONDS = 6
 BYTES_PER_SECOND = 16000 * 2
 
@@ -93,14 +94,16 @@ def worker_samples(path):
 
 def recording_bytes(lead_seconds, turns=1, radio=None, *, negative=None):
     """Provide time for a fresh world, Papyrus registration and model startup."""
-    if (turns not in (1, 2, 3) or not 5 <= lead_seconds <= 120
-            or (negative is not None) != (turns == 3) or (turns == 3 and radio is None)
+    if (turns not in (1, 2, 3, 4) or not 5 <= lead_seconds <= 120
+            or (negative is not None) != (turns >= 3) or (turns >= 3 and radio is None)
             or (turns == 1 and radio is not None)):
         raise ValueError("Invalid test recording length")
     door = samples_from(TAKE)
     clips = [door] * turns if radio is None else [door, radio]
     if negative is not None:
         clips.insert(1, negative)
+    if turns == 4:
+        clips.insert(1, samples_from(RECORDED))
     speech = bytes(BYTES_PER_SECOND * TURN_GAP_SECONDS).join(clips)
     return encode_wav(bytes(BYTES_PER_SECOND * lead_seconds) + speech + bytes(BYTES_PER_SECOND * 3))
 
@@ -112,8 +115,8 @@ def recording(target, lead_seconds, turns=1):
 
 
 def scenario(edition, lead_seconds, turns=1, *, radio=False):
-    if (radio and turns not in (2, 3)) or (not radio and turns not in (1, 2)):
-        raise ValueError("The radio check must close the two- or three-turn replay")
+    if (radio and turns not in (2, 3, 4)) or (not radio and turns not in (1, 2)):
+        raise ValueError("The radio check must close a replay of two to four turns")
     vr = edition == "vr"
     cell = "RealmLorkhan" if vr else "QASmoke"
     plan = {"schemaVersion": 1, "name": "Speech Broker native WAV and Papyrus",
@@ -156,9 +159,8 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
     scope = {"first": 1, "last": 4}
     timeout = lead_seconds + 12 + (turns - 1) * (TURN_GAP_SECONDS + 10)
     if radio:
-        # A third turn inserts a prohibition before the radio check.
-        # Wait for both positive controls. The verifier must independently
-        # prove a settled no-bid outcome and no winners on the middle turn.
+        # Only the two controls earn awards. The verifier independently
+        # checks the text and settled no-bid outcome of each prohibition.
         read("Wait for two completed awards", "bid_outcomes",
              [{"path": "speech.auction.awardedCount", "equals": 2}], timeout,
              idRange=scope, subscriberNamespaces=["DemoGreedy", "DemoShared"])
@@ -168,7 +170,8 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
              [{"path": "speech.recognition.doorTextCount", "equals": turns}], timeout, **match)
         read("Require a winning bid from Papyrus", "door_awards",
              [{"path": "speech.auction.doorGreedyAwardCount", "equals": turns}], 10, **match)
-    read("Inspect all three utterances" if turns == 3 else "Inspect the winning utterances", "utterances",
+    title = {3: "Inspect all three utterances", 4: "Inspect all four utterances"}
+    read(title.get(turns, "Inspect the winning utterances"), "utterances",
          [{"path": "speech.utterances.records", "type": "array"}], idRange=scope)
     return plan
 
@@ -178,19 +181,20 @@ def main():
     parser.add_argument("--edition", choices=("se", "vr"), required=True)
     parser.add_argument("--output", type=Path, required=True, help="New test input directory")
     parser.add_argument("--lead-seconds", type=int, default=55)
-    parser.add_argument("--turns", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4), default=1,
+                        help="Four adds the unchanged human recording before the synthesized prohibition")
     parser.add_argument("--radio-wav", type=Path, help="End with Polygon's radio self-test")
     parser.add_argument("--negative-wav", type=Path, help="Insert 'Не закрывай дверь.' before the radio check")
     parser.add_argument("--papyrus", action="store_true", help="Also prepare test-only sources in psc/")
     args = parser.parse_args()
     if not 5 <= args.lead_seconds <= 120:
         parser.error("Use a lead of 5 to 120 seconds")
-    if args.turns == 3 and not (args.radio_wav and args.negative_wav):
-        parser.error("--turns 3 requires --negative-wav and --radio-wav")
-    if args.negative_wav and args.turns != 3:
-        parser.error("--negative-wav requires --turns 3")
+    if args.turns >= 3 and not (args.radio_wav and args.negative_wav):
+        parser.error("Three and four turns require --negative-wav and --radio-wav")
+    if args.negative_wav and args.turns < 3:
+        parser.error("--negative-wav requires --turns 3 or 4")
     if args.radio_wav and args.turns == 1:
-        parser.error("--radio-wav requires --turns 2 or 3")
+        parser.error("--radio-wav requires --turns 2, 3 or 4")
     documents = cpu_settings()
     documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns, radio=bool(args.radio_wav))
     scripts = papyrus_sources() if args.papyrus else {}

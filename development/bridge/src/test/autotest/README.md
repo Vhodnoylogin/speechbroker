@@ -212,6 +212,22 @@ The verifier separately requires the entire second phrase including
 settled outcome reporting **no bids**. An empty list of winners while
 the auction is still open is insufficient. No device input is needed.
 
+### Recorded and synthesized prohibitions
+
+For a four-turn check, repeat the preceding commands with `--turns 4`
+in both `game_check.py` and `verify_game.py`. Keep the same two
+synthesized files. The fixture places the repository's original
+`inside-word.wav` after the door command and before the synthesized
+prohibition. The final radio check and its tie remain mandatory.
+
+The recorded target is “Дверьми не хлопай”. The verifier checks its
+first two words and a distinct third word. Report the accuracy of the
+last verb separately. The following synthesized “Не закрывай дверь.”
+must match in full. Both prohibitions must reach separate settled
+auctions with zero vocabulary scores and no bids. The native capture
+must have eight passes and four unique publications. The test neither
+changes the registered vocabulary nor submits any text to the game.
+
 ### Local checks on 2026-12-27 (UTC)
 
 Autotest 0.6.0a6, CPU, recorded Russian command “Закрой дверь.”, no devices.
@@ -284,6 +300,30 @@ messages confirmed that the other subscriber required exclusive use.
 Both games exited with code 0 on the first attempt. The runner restored
 each profile without errors, confirmed unchanged original saves and closed
 each ticket. Audio came from the WAV. No physical device was used.
+
+### Three commands on 2026-12-28 (UTC)
+
+Local build `2a19a1a` used the CPU Small child with the new prompt and
+the bridge with the Russian vocabulary check. Autotest 0.6.0a7 and
+DevBench 1.43.0 used a 5,400 s queue limit and one launch attempt.
+Both games matched 38 pinned files and processed the same 1,209,602
+samples in six lossless passes. SHA-256 prefixes were `b21a839fe7ed`
+for the WAV, `84f795a7a198` for the bridge, `64567643b501` for the adapter,
+`96c2935abfad` for the shim and `444f1bceab29` for the child.
+
+| Game and scene | Papyrus | Door | Prohibition | Radio |
+|---|---:|---:|---:|---:|
+| SE 1.7.104.0, QASmoke | 92 ms | 2631 ms | 2486 ms | 2538 ms |
+| VR 1.4.15.0, RealmLorkhan, virtual driver | 32 ms | 2339 ms | 2429 ms | 2376 ms |
+
+The spoken “Закрой дверь.” went to `DemoGreedy`. The full synthetic
+“Не закрывай дверь.” reached a settled auction with no bids and two
+zero vocabulary scores. “Проверка связи.” went to `DemoShared` after a
+tie at 1.0. No startup probe reached the subscribers. Each game closed
+normally with code 0. Both tickets closed with successful restoration,
+no restore errors and unchanged original saves. Neither run used a
+physical microphone or headset. This check did not include the separate
+recording “Дверьми не хлопай”.
 
 ## Source
 

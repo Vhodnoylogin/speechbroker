@@ -206,6 +206,28 @@ class FixtureTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     game_check.recording_bytes(10, turns, final, negative=inserted)
 
+    def test_four_turn_replay_pins_the_recorded_prohibition_separately(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            door, recorded, synthetic, radio = [root / (name + ".wav")
+                                               for name in ("door", "recorded", "synthetic", "radio")]
+            clips = [bytes((n, 0)) * 8000 for n in range(1, 5)]
+            for path, pcm in zip((door, recorded, synthetic, radio), clips, strict=True):
+                path.write_bytes(game_check.encode_wav(pcm))
+            target = root / "test"
+            args = ["game_check.py", "--edition", "se", "--output", str(target), "--turns", "4",
+                    "--negative-wav", str(synthetic), "--radio-wav", str(radio), "--lead-seconds", "10"]
+            with patch.object(game_check, "TAKE", door), patch.object(game_check, "RECORDED", recorded), \
+                    patch.object(sys, "argv", args):
+                game_check.main()
+                self.assertEqual(prepare_trial.check_replay(target, "se"), 4)
+                gap = bytes(game_check.BYTES_PER_SECOND * game_check.TURN_GAP_SECONDS)
+                expected = bytes(320000) + gap.join(clips) + bytes(96000)
+                self.assertEqual((target / "speech-test.wav").read_bytes(), game_check.encode_wav(expected))
+                recorded.write_bytes(game_check.encode_wav(clips[2]))
+                with self.assertRaisesRegex(ValueError, "unmodified test recording"):
+                    prepare_trial.check_replay(target, "se")
+
     def test_library_format_matters_even_under_the_right_name(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "versionlib-1-7-104-0.bin"
@@ -406,6 +428,34 @@ class ResultTests(unittest.TestCase):
         awards[1]["winners"] = ["DemoShared"]
         with self.assertRaisesRegex(ValueError, "recipient list"):
             check(steps)
+
+    def test_both_prohibitions_must_retain_their_own_marker_and_have_no_bids(self):
+        steps, awards, radio = self.radio_records()
+        radio["id"] = awards[1]["id"] = 4
+        for i, text in enumerate(("Дверьми не хлопай.", "Не закрывай дверь."), 1):
+            row = dict(self.record, id=i + 1, text=text, winner="", outcome="никто - никто не заявился",
+                       subscribers={name: dict(vocabularyScore=0, denial="") for name in ("DemoGreedy", "DemoShared")})
+            steps[3]["records"].insert(i, row)
+            awards.insert(i, dict(id=i + 1, text=text, winners=[]))
+
+        def check(data):
+            return verify_game.verify(self.receipt, self.state, data, 4, radio=True, published_ids=[1, 2, 3, 4])
+
+        self.assertEqual(check(steps), [(2250, 1.0), (2250, 0.0), (2250, 0.0), (1750, 1.0)])
+        steps[3]["records"][1]["text"] = awards[1]["text"] = "дверьми не хвапать"
+        self.assertEqual(check(steps)[1], (2250, 0.0))
+        for i, text in ((1, "Дверьми хлопай."), (1, "Не дверьми хлопай."), (1, "Дверьми не не."),
+                        (1, "Закрывай не дверь."), (1, "Дверьми не."), (1, "Две ремени хвапать."),
+                        (2, "Не закрывает дверь."), (2, "Дверьми не хлопай.")):
+            changed = copy.deepcopy(steps)
+            changed[3]["records"][i]["text"] = changed[2]["records"][i]["text"] = text
+            with self.subTest(index=i, text=text), self.assertRaises(ValueError):
+                check(changed)
+        for i in (1, 2):
+            changed = copy.deepcopy(steps)
+            changed[3]["records"][i]["subscribers"]["DemoShared"]["vocabularyScore"] = .75
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                check(changed)
 
     def test_radio_requires_two_bids_an_actual_tie_and_one_recipient(self):
         steps, awards, radio = self.radio_records()

@@ -97,6 +97,13 @@ The particle survived, but the verb changed. The replay returned 6 despite
 the intact recording and three distinct publications. Keep the exact
 phrase check separate from the bridge's no-bid check.
 
+For [four turns](../../bridge/src/test/autotest/README.md#recorded-and-synthesized-prohibitions)
+use `--paired-negation`. The recorded prohibition comes second.
+The replay checks the marker between two words and prints
+`exactVerb=1` only for “хлопай”. The synthesized prohibition comes
+third and still requires a full match. The four independent messages
+must use eight passes with no timeouts or dropped samples.
+
 On 2026-12-27 (UTC) the mixed recording with SHA-256 prefix `e675dd792ded`
 delivered all 1,084,580 samples in four passes. The model reported
 2663 ms for the recorded command and 3352 ms for the synthesized phrase.

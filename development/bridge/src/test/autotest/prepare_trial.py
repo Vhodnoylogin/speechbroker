@@ -42,7 +42,7 @@ def check_replay(fixture, edition):
     negative = game_check.worker_samples(middle) if middle.exists() else None
     choices = (1, 2) if radio is None else (2,)
     if negative is not None:
-        choices = (3,)
+        choices = (3, 4)
     # Infer the lead from the generated clip length. Confirm every byte,
     # including the original take, silence between turns and the WAV header.
     for turns in choices:
