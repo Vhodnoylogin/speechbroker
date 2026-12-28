@@ -43,10 +43,12 @@ namespace WhisperRu::Child
 			std::uint32_t deadlineMs) const
 		{
 			// The score is the geometric mean of token probabilities.
+			// One recorded command crossed 2/3 solely by moving inside
+			// the 20 ms capture block. Use the whole low-score range.
 			// Only recheck a weak single fragment if there is still time
 			// for another decode of the same size. Zero means unbounded.
 			return !sentences.empty() && pieces.size() == 1 &&
-			       pieces.front().score >= 0.0f && pieces.front().score < 2.0f / 3.0f &&
+			       pieces.front().score >= 0.0f && pieces.front().score < 0.70f &&
 			       (deadlineMs == 0 || 2 * elapsed < std::chrono::milliseconds(deadlineMs));
 		}
 

@@ -21,10 +21,64 @@ namespace
 	namespace fs = std::filesystem;
 	SpeechBrokerVoiceHandle handle{};
 
+	// A capture pass and a request accepted by a model are different.
+	// After five measured calls the CPU model can leave the interim
+	// roster. Check final submissions individually, without storing PCM.
+	struct Pass
+	{
+		std::int64_t turn;
+		std::int32_t serial;
+		bool final;
+	};
+	SpeechBrokerVoiceModel observed{};
+	decltype(observed.Submit) submit{};
+	std::mutex passLock;
+	std::vector<Pass> accepted;
+	bool tracking{ false };
+
+	std::int32_t SPEECHBROKERVOICE_CALL Observe(void* user, const SpeechBrokerVoiceRequest* request)
+	{
+		const auto result = submit(user, request);
+		const std::lock_guard lock(passLock);
+		if (tracking && result == SPEECHBROKERVOICE_OK) {
+			accepted.push_back({ request->turnId, request->serial, request->final == 1 });
+		}
+		return result;
+	}
+
+	bool AllPasses(const Voice::Models::Reputation::Numbers& report, std::size_t turns)
+	{
+		const std::lock_guard lock(passLock);
+		if (report.calls != accepted.size()) {
+			return false;
+		}
+		std::size_t at = 0;
+		for (std::size_t i = 1; i <= turns; ++i) {
+			const auto turn = static_cast<std::int64_t>(i);
+			if (at < accepted.size() && !accepted[at].final) {
+				if (accepted[at].turn != turn || accepted[at].serial != 1) {
+					return false;
+				}
+				++at;
+			} else if (i != 4 || report.measuredClass != Voice::Models::Speed::Accurate) {
+				return false;
+			}
+			if (at >= accepted.size() || !accepted[at].final || accepted[at].turn != turn ||
+			    accepted[at].serial != 2) {
+				return false;
+			}
+			++at;
+		}
+		return at == accepted.size();
+	}
+
 	std::int32_t SPEECHBROKERVOICE_CALL Register(const SpeechBrokerVoiceModelInfo* info,
 		const SpeechBrokerVoiceModel* model, SpeechBrokerVoiceSession* session)
 	{
-		const auto result = Voice::Models::Host::Table()->Register(info, model, session);
+		observed = *model;
+		submit = model->Submit;
+		observed.Submit = Observe;
+		const auto result = Voice::Models::Host::Table()->Register(info, &observed, session);
 		handle = session->handle;
 		return result;
 	}
@@ -129,6 +183,10 @@ int main(int argc, char** argv)
 			return 7;
 		}
 	}
+	{
+		const std::lock_guard lock(passLock);
+		tracking = true;
+	}
 	host.SetListening(true);
 	// game_check.py writes mono PCM16 at 16 kHz with a 44-byte WAV header.
 	// Permit long pre-rolls and wait for both the statistics and the actual
@@ -141,7 +199,7 @@ int main(int argc, char** argv)
 		if (report.failures || report.timeouts || report.dropped) {
 			break;
 		}
-		if (report.calls >= 2 * expected && host.Listening()->Numbers().captured * 2 + 44 >= bytes) {
+		if (AllPasses(report, expected) && host.Listening()->Numbers().captured * 2 + 44 >= bytes) {
 			const std::lock_guard lock(results->lock);
 			if (results->slices.size() >= expected) {
 				break;
@@ -155,7 +213,9 @@ int main(int argc, char** argv)
 	std::printf("calls=%llu timeouts=%llu dropped=%llu p50=%d p90=%d probeText=%llu pieces=%zu\n",
 		report.calls, report.timeouts, report.dropped, report.latencyP50, report.latencyP90,
 		report.silenceInventions, results->slices.size());
-	if (report.calls != 2 * expected || report.failures || report.timeouts || report.dropped ||
+	std::printf("passes=%llu finalOnlyAfterMeasurement=%d\n",
+		static_cast<unsigned long long>(capture.passes), report.measuredClass == Voice::Models::Speed::Accurate);
+	if (!AllPasses(report, expected) || report.failures || report.timeouts || report.dropped ||
 		capture.turns != expected || capture.lost || capture.passes != 2 * expected ||
 		capture.captured * 2 + 44 != bytes || results->slices.size() != expected) {
 		return 1;

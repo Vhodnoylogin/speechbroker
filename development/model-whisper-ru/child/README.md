@@ -61,10 +61,12 @@ start of a phrase and keeps the remaining spelling. Ending a comma-separated
 prompt with an unfinished list biased the test command “Не закрывай дверь”
 towards “не закрывает дверь”.
 
-For one fragment with a token score below two thirds, the child can read the
-same buffer again using the original list. This retains an alternative that
-preserved “не” on a human recording. The threshold is a tuning choice measured
-on CPU. It does not certify meaning. A single fragment from this second read
+For one fragment with a token score below 0.70, the child can read the same
+buffer again using the original list. On the recording “Дверьми не хлопай”,
+moving the same audio within one 20 ms capture block changed the first score
+from 0.6334 to 0.6791. A threshold of two thirds did not cover that variation.
+The threshold is a CPU tuning choice. It does not certify meaning.
+A single fragment from this second read
 replaces the first one with all its own timings and scores. Empty or multi-part
 second readings leave the first intact. No words are inserted into a result.
 

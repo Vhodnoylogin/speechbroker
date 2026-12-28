@@ -102,7 +102,14 @@ use `--paired-negation`. The recorded prohibition comes second.
 The replay checks the marker between two words and prints
 `exactVerb=1` only for “хлопай”. The synthesized prohibition comes
 third and still requires a full match. The four independent messages
-must use eight passes with no timeouts or dropped samples.
+must use eight capture passes with no timeouts or dropped samples.
+
+The replay counts accepted requests separately from capture passes.
+After five latency samples a measured slow model leaves the interim
+roster, so only the final request may reach it for turn four. The probe
+records the accepted turn IDs and serials. It requires both requests for
+each earlier turn, the fourth final, and an exact match against completed
+model calls. No audio is saved by the probe.
 
 On 2026-12-27 (UTC) the mixed recording with SHA-256 prefix `e675dd792ded`
 delivered all 1,084,580 samples in four passes. The model reported

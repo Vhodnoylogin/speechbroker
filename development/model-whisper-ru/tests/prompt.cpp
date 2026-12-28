@@ -30,7 +30,12 @@ int main()
 	check(!prompt.Review(heard, 10ms, 20) && !prompt.Review(heard, 10ms, 1), "deadline");
 	check(!prompt.Review({}, 0ms, 0) && !prompt.Review({ heard.front(), heard.front() }, 0ms, 0),
 		"unexpected review of silence or multiple fragments");
-	for (const float score : { 2.0f / 3.0f, 0.9f, -1.0f, std::numeric_limits<float>::quiet_NaN() }) {
+	for (const float score : { 2.0f / 3.0f, 0.6725f, 0.6791f, 0.6999f }) {
+		heard.front().score = score;
+		check(prompt.Review(heard, 10ms, 21), "short command near a capture block boundary");
+		check(!prompt.Review(heard, 10ms, 20), "no second decode at the deadline");
+	}
+	for (const float score : { 0.70f, 0.9f, -1.0f, std::numeric_limits<float>::quiet_NaN() }) {
 		heard.front().score = score;
 		check(!prompt.Review(heard, 1ms, 0), "strong or invalid score");
 	}
