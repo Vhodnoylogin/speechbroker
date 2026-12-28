@@ -13,16 +13,33 @@ sys.path[:0] = [str(TESTS.parent), str(TESTS)]
 from audiolab.files import read_wav
 from audiolab.voice import Voice, VoiceError
 from check_voice_offline import LAB, check, labeled_takes, measure, references
-from dialogue_examples import DIALOGUE, negations
+from dialogue_examples import DIALOGUE, NEGATION_CONTROLS, NEGATION_PAIRS, negations
 
 
-def signals(worker):
+def contrasts(worker):
+    import numpy as np
+
+    def synth(text):
+        # Exercise the same quantization as the v1 WAV handoff in memory.
+        pcm = worker.render(text, time.monotonic() + 60)
+        return (np.clip(pcm, -1, 1) * 32767).astype("<i2").astype(np.float32) / 32768
+
+    for positive, negative in NEGATION_PAIRS:
+        yield "affirmative", synth(positive), positive
+        yield "negative", synth(negative), negative
+    for text in NEGATION_CONTROLS:
+        yield "controls", synth(text), text
+
+
+def signals(worker, include_pairs=False):
     labels = labeled_takes()
     for path, source, text in references(LAB / "takes"):
         category = "cut" if labels.get(path) is False else "silence" if not text else source
         yield category, read_wav(path), text
     for text in DIALOGUE:
         yield "dialogue", worker.render(text, time.monotonic() + 60), text
+    if include_pairs:
+        yield from contrasts(worker)
 
 
 def decode(worker, width, key, pcm):
@@ -39,11 +56,11 @@ def decode(worker, width, key, pcm):
         settings["beamSize"] = original
 
 
-def compare(worker, widths):
+def compare(worker, widths, *, include_pairs=False):
     totals = {width: defaultdict(Counter) for width in widths}
     timings = {width: [] for width in widths}
     controls = {"cut": "incomplete", "silence": "no_speech"}
-    for index, (kind, pcm, reference) in enumerate(signals(worker)):
+    for index, (kind, pcm, reference) in enumerate(signals(worker, include_pairs)):
         # Rotate the decoding order. Use the same model and samples for
         # every width. Synthesis and file reads stay outside the timer.
         first = index % len(widths)
@@ -60,7 +77,12 @@ def compare(worker, widths):
             check(status in ("final", "incomplete", "no_speech"), f"Recognition failed with {status}")
             timings[width].append(elapsed)
             errors[width] = measure(stats, reference, text)
-            stats["negations"] += int(negations(reference) != negations(text))
+            expected, heard = negations(reference), negations(text)
+            stats["negations"] += int(expected != heard)
+            # A refusal and a final with a dropped word are different outcomes.
+            if status == "final":
+                stats["lost"] += sum((Counter(expected) - Counter(heard)).values())
+                stats["added"] += sum((Counter(heard) - Counter(expected)).values())
         if kind in controls:
             continue
         for width in widths[1:]:
@@ -75,6 +97,8 @@ def main():
     parser.add_argument("--config", type=Path, default=LAB / "audio.json")
     parser.add_argument("--compare-beams", action="store_true",
                         help="Also measure beam widths 1 and 5 against the worker default")
+    parser.add_argument("--negation-pairs", action="store_true",
+                        help="Add paired commands and similar-sounding Russian controls")
     args = parser.parse_args()
     os.environ["HF_HUB_OFFLINE"] = "1"
     worker = Voice(args.config.resolve())
@@ -82,17 +106,20 @@ def main():
     check(ready["asr"] and ready["tts"], "Both local models are required")
     baseline = worker.recognizer.settings["beamSize"]
     widths = list(dict.fromkeys([baseline, 1, 5])) if args.compare_beams else [baseline]
-    totals, timings = compare(worker, widths)
+    totals, timings = compare(worker, widths, include_pairs=args.negation_pairs)
     print(f"{ready['model']} on {ready['device']}, default beam width {baseline}")
     for width, counts in totals.items():
         delays = sorted(timings[width])
         print(f"Beam {width}, p50 {median(delays):.0f} ms, p90 {delays[ceil(.9 * len(delays)) - 1]:.0f} ms, "
               f"rejected {counts['cut']['rejected']} cuts and {counts['silence']['rejected']} silent")
-        for name in ("recorded", "synthetic", "dialogue"):
+        for name in ("recorded", "synthetic", "dialogue", "affirmative", "negative", "controls"):
+            if name not in counts:
+                continue
             row = counts[name]
             change = (f", {row['better']} better, {row['worse']} worse" if width != baseline else "")
             print(f"  {name} {row['exact']}/{row['total']} exact, {row['finals']} finals, "
-                  f"{row['errors']}/{row['words']} edits, {row['negations']} negation differences{change}")
+                  f"{row['errors']}/{row['words']} edits, {row['negations']} negation differences, "
+                  f"{row['lost']} missing and {row['added']} extra markers in finals{change}")
 
 
 if __name__ == "__main__":

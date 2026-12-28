@@ -55,6 +55,38 @@ class CompareDecoding(unittest.TestCase):
                 bench.compare(self.worker, [1])
         self.assertEqual(self.worker.recognizer.settings, {"beamSize": 3})
 
+    def test_missing_extra_and_refused_are_separate(self):
+        samples = [("negative", "first", "Нет, не уходи!"), ("negative", "second", "Не уходи."),
+                   ("affirmative", "third", "Уходи."), ("controls", "fourth", "Небо синее.")]
+        self.worker.recognize.side_effect = [
+            dict(final=True, text="Нет, уходи"), bench.VoiceError("incomplete", "cut"),
+            dict(final=True, text="Не уходи."), dict(final=True, text="Небо, синее!")]
+        with patch.object(bench, "signals", return_value=samples):
+            totals, _ = bench.compare(self.worker, [3], include_pairs=True)
+        negative = totals[3]["negative"]
+        self.assertEqual((negative["lost"], negative["added"], negative["finals"]), (1, 0, 1))
+        self.assertEqual(negative["negations"], 2)
+        self.assertEqual(totals[3]["affirmative"]["added"], 1)
+        self.assertEqual(totals[3]["controls"]["negations"], 0)
+
+    def test_contrasts_have_balanced_minimal_pairs_and_independent_waveforms(self):
+        import numpy as np
+        from audiolab.calibrate import words
+
+        self.worker.render.return_value = np.array([-1.0, 0.0, 1.0], dtype=np.float32)
+        batch = list(bench.contrasts(self.worker))
+        self.assertEqual(len(batch), 80)
+        self.assertEqual(self.worker.render.call_count, len(batch))
+        for index in range(0, 64, 2):
+            positive, negative = batch[index:index + 2]
+            self.assertEqual((positive[0], negative[0]), ("affirmative", "negative"))
+            self.assertIsNot(positive[1], negative[1])
+            self.assertEqual(bench.negations(positive[2]), [])
+            self.assertEqual(bench.negations(negative[2]), ["не"])
+            self.assertEqual(words(positive[2]), [w for w in words(negative[2]) if w != "не"])
+        self.assertTrue(all(row[0] == "controls" for row in batch[64:]))
+        np.testing.assert_array_equal(batch[0][1], [-32767 / 32768, 0, 32767 / 32768])
+
 
 class ContinuousSpeech(unittest.TestCase):
     def setUp(self):

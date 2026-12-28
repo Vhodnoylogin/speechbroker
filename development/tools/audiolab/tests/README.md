@@ -235,6 +235,20 @@ than at width 3. A missing final counts as deleted words. A negation
 difference means that the literal sequence of “не” and “нет” changed.
 This narrow check does not establish whether the speaker's meaning survived.
 
+Add `--negation-pairs` to include [32 Russian pairs and 16 controls](dialogue_examples.py).
+Each pair changes only the presence of a standalone “не”. Half put it at
+the beginning and half inside the phrase. Both sides are synthesized
+independently and converted in memory through the same PCM16 quantization
+as the worker WAV handoff. The controls include “мне”, “небо”, “нет”
+and phrases with multiple negations. Some texts also occur in the
+dialogue set. Keep the categories separate when interpreting the results.
+
+The missing and extra counts refer to individual “не” and “нет” tokens
+in **final answers only**. Replacing “не” with “нет” counts as one
+missing and one extra token. A refusal reduces the final count and still
+contributes to word edits. Check the number of finals alongside errors
+to distinguish a rejected command from an incorrectly accepted one.
+
 ### CPU results, 2026-12-28 UTC
 
 All six combinations returned 58 finals and rejected the six interruptions
