@@ -6,6 +6,8 @@ Audiolab is a developer utility outside the game packages. For Russian dialogue
 in Skyrim Autotest, use the [local voice worker](docs/voice-worker.md).
 The worker reuses the studio's local synthesis and recognition engines through
 standard input and output. No studio web server is needed.
+The [offline checks](tests/README.md) cover interrupted speech, pitch,
+recognition quality and delivery to an isolated dialogue.
 
 It exists because the module has to be tested against real speech. A model is judged by what it
 does with a recording of a human voice, and a recording is worth nothing without the text of what

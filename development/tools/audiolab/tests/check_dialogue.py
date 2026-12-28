@@ -141,6 +141,41 @@ def measure_client(worker, welcome, folder):
           f"real-time factor {sum(elapsed) / duration_ms:.2f}")
 
 
+def continuous_speech(worker, voice, target):
+    """Send the short test phrases as one WAV across the 30-second ASR window."""
+    from audiolab.calibrate import wer, words
+    from dialogue_examples import DIALOGUE, negations
+
+    reference = " ".join(DIALOGUE)
+    rendered = worker.render(reference, voice=voice, wav=target)
+    check(hashlib.sha256(target.read_bytes()).hexdigest() == rendered["sha256"],
+          "Continuous speech receipt does not match the WAV")
+    # Broker checks the ordered segment times and joined text on the wire.
+    result = worker.transcribe(target)
+    check(result["audioMs"] == rendered["audioMs"] and result["startMs"] < 30000 < result["endMs"],
+          "Continuous speech did not span the decoder window")
+    text = result["text"]
+    received = words(text)
+    head, tail = words(DIALOGUE[0]), words(DIALOGUE[-1])
+    check(received[:len(head)] == head and received[-len(tail):] == tail,
+          "Continuous speech lost its first or last phrase")
+    check(negations(text) == negations(reference), "Continuous speech changed a negation")
+    # Report lexical accuracy separately. The decoder may split a sentence
+    # at an unexpected point or put several sentences in one segment.
+    size = len(words(reference))
+    edits = round(wer(reference, text) * size)
+    ordered = 0
+    rest = " " + " ".join(received) + " "
+    for phrase in DIALOGUE:
+        _, match, suffix = rest.partition(" " + " ".join(words(phrase)) + " ")
+        if match:
+            ordered += 1
+            rest = " " + suffix
+    print(f"PASS continuous WAV {result['audioMs']} ms, {len(result['segments'])} segments, "
+          f"{ordered}/{len(DIALOGUE)} exact phrases in order, {edits}/{size} word edits, "
+          "first and last phrases and literal negations preserved")
+
+
 def simulated_turns(args):
     """Use normal subprocess pipes, a disposable bus and an in-memory audio driver."""
     from test_owner_text import Terminal
@@ -176,6 +211,26 @@ def simulated_turns(args):
                 check(lock.read_bytes() == b"other listener" and session.take()["status"] == "waiting",
                       "Lost another listener's lock or submitted a busy turn")
                 lock.unlink()
+
+                # The simulated stream has one second of lead-in. End it
+                # during the question, before any closing pause is possible.
+                def short_listen():
+                    return session.submit("cut-live", worker=worker, input_id=source["id"], max_ms=1800)
+
+                try:
+                    short_listen()
+                except VoiceError as error:
+                    check(error.code == "incomplete", "Wrong result for interrupted capture")
+                else:
+                    raise RuntimeError("Interrupted capture submitted a partial question")
+                check(not lock.exists() and session.take()["status"] == "waiting",
+                      "Interrupted capture kept the lock or submitted speech")
+                try:
+                    short_listen()
+                except FileExistsError:
+                    pass
+                else:
+                    raise RuntimeError("An interrupted event was captured again")
                 session.submit("fallback", text="Продолжим текстом.")
                 typed = session.take()
                 check(typed["kind"] == "text", "Text fallback after busy failed")
@@ -186,6 +241,8 @@ def simulated_turns(args):
                 def listen():
                     return session.submit("memory", worker=worker, input_id=source["id"], speech=True)
 
+                # A fresh event needs fresh speech after the interrupted turn.
+                check(play(question, 10)["played"] and not lock.exists(), "Could not replace the cut input")
                 ack = listen()
                 try:
                     listen()
@@ -212,8 +269,8 @@ def simulated_turns(args):
             heard = worker.listen(source["id"])
             check(heard["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? ")
                   and not lock.exists(), "Looped response did not match the reply")
-            print(f"PASS {ready['model']} simulated endpoints via v1, busy to text to voice, "
-                  "one capture and one answer, hearing unconfirmed, no game action")
+            print(f"PASS {ready['model']} simulated endpoints via v1, busy and cut to text to voice, "
+                  "one final and one answer, hearing unconfirmed, no game action")
 
 
 def main():
@@ -224,9 +281,10 @@ def main():
     parser.add_argument("--voice", default="ru_RU-irina-medium")
     parser.add_argument("--measure", action="store_true", help="Also time seven local WAVs via the warm client")
     parser.add_argument("--loopback", action="store_true", help="Also exercise simulated endpoints over v1")
+    parser.add_argument("--long", action="store_true", help="Also check one continuous WAV over 30 seconds")
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
-    sys.path[:0] = [str(common / "main"), str(common / "test/tests")]
+    sys.path[:0] = [str(common / "main"), str(common / "test/tests"), str(LAB), str(LAB / "tests")]
     from test_owner_text import Terminal
     from skyrim_autotest.speech_broker import Broker, VoiceError
 
@@ -294,6 +352,8 @@ def main():
               "whole turn delivered, text recovery, "
               "two recorded turns, no replay or game command, "
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
+        if args.long:
+            continuous_speech(worker, args.voice, Path(folder) / "длинная.wav")
     if args.loopback:
         simulated_turns(args)
 

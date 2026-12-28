@@ -137,6 +137,19 @@ A refused unlabeled phrase counts as missing words. Clipped and silent
 cases never contribute to WER. These figures describe this set of takes
 and do not measure recognition accuracy on a player's microphone.
 
+Use [compare_decoding.py](../tests/compare_decoding.py) for recognition
+quality on recorded speech and 20 synthesized lines of Russian dialogue.
+The default measures one configuration. `--compare-beams` adds two
+alternative search widths on the same audio. [Test notes](../tests/README.md#decoding-comparison)
+explain the counts and their limits.
+
+Use `--long` with `check_dialogue.py` to synthesize the same 20 phrases
+as one WAV. The check runs outside the timed dialogue. It verifies the
+WAV receipt, a transcript spanning 30 seconds, the first and last
+phrases and the order of literal “не” and “нет”. Word edits and the
+number of intact phrases in order are reported separately. See the
+[continuous speech results](../tests/README.md#continuous-speech).
+
 Add `--measure` to `check_dialogue.py` to time seven recorded phrases
 through the warmed Autotest client before opening the test session.
 The reported real-time factor divides total transcription time by total
@@ -147,9 +160,10 @@ Both scripts accept `--config` to check another installed model.
 For a full client check, add `--loopback` to `check_dialogue.py`. A separate
 test process substitutes an in-memory driver before importing the provider.
 It exercises the real client, protocol, speech models and disposable
-dialogue channel. A competing listener forces a text turn. A new voice
-turn then goes through simulated input and output. Repeated capture and
-delivery are blocked. The simulated playback acknowledges delivery only.
+dialogue channel. It refuses a busy input and a capture interrupted at
+1800 ms, then accepts a text turn and a new voice turn. The same event
+cannot capture a second time after either an interruption or a successful
+turn. The simulated playback acknowledges delivery only.
 
 In `check_voice_offline.py`, `--loopback` substitutes an in-memory audio driver.
 It sends real Piper output through simulated stereo playback and mono capture at

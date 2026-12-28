@@ -35,18 +35,26 @@ def labeled_takes():
     return selected
 
 
-def prepare_corpus(root, folder):
-    """Keep the v1 wire format strict. Convert only the test inputs that need it."""
-    from audiolab.files import RATE, SOURCE_LIVE, SOURCE_SYNTH, read_wav
-    from audiolab.voice import write_pcm
+def references(root):
+    """Read ground truth without assuming how the test will deliver the audio."""
+    from audiolab.files import SOURCE_LIVE, SOURCE_SYNTH
 
-    samples = {}
     sources = {SOURCE_LIVE: "recorded", SOURCE_SYNTH: "synthetic"}
     for path in sorted(root.glob("*.wav")):
         check(path.stat().st_size > 256, "Materialize Git LFS take " + path.stem)
         reference = path.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
         source = path.with_suffix(".src").read_text(encoding="utf-8-sig").strip()
         check(source in sources, "Unknown source for " + path.stem)
+        yield path, sources[source], reference
+
+
+def prepare_corpus(root, folder):
+    """Keep the v1 wire format strict. Convert only the test inputs that need it."""
+    from audiolab.files import RATE, read_wav
+    from audiolab.voice import write_pcm
+
+    samples = {}
+    for path, source, reference in references(root):
         with wave.open(str(path), "rb") as wav:
             check(wav.getsampwidth() == 2, "Expected PCM16 in " + path.stem)
             convert = wav.getframerate() != RATE or wav.getnchannels() != 1
@@ -54,7 +62,7 @@ def prepare_corpus(root, folder):
         if convert:
             prepared = folder / f"take-{len(samples)}.wav"
             write_pcm(prepared, read_wav(path))
-        samples[path] = prepared, sources[source], reference
+        samples[path] = prepared, source, reference
     check(samples, "Empty corpus")
     return samples
 
@@ -67,6 +75,7 @@ def measure(stats, reference, text):
     check(count > 0, "Speech reference has no words")
     errors = round(count * wer(reference, text))
     stats.update(total=1, finals=int(bool(text)), exact=int(errors == 0), words=count, errors=errors)
+    return errors
 
 
 def padded_takes(folder, samples, takes):
