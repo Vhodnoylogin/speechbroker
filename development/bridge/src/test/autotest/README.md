@@ -325,6 +325,38 @@ no restore errors and unchanged original saves. Neither run used a
 physical microphone or headset. This check did not include the separate
 recording “Дверьми не хлопай”.
 
+### Four commands on 2026-12-28 (UTC)
+
+The first SE check on `04ff2c9` failed. Both prohibitions survived and
+the capture completed, but the fourth turn closed without an answer
+about 3103 ms after the final pass started. Offline replay independently
+reproduced an adaptive timeout. Changing the shape of the vocabulary
+prompt alone did not guarantee delivery.
+
+Build `3c44940` added bounded slack for the only model on a final pass
+when its measured speed excluded it from interim passes. The fresh runs
+used a 5400 s queue limit each, one attempt, 38 pinned files per
+edition and the same four-turn WAV. Each processed 1,334,274 samples
+in eight passes without loss. SHA-256 prefixes were `79c523e34738` for the
+WAV, `510b9a73cd7a` for the adapter and `4d5a0e43c0ea` for the child.
+The bridge, shim, Autotest and DevBench versions matched the three-turn
+check above.
+
+| Game and scene | Papyrus | Door | Recorded | Synthesized | Radio |
+|---|---:|---:|---:|---:|---:|
+| SE 1.7.104.0, QASmoke | 93 ms | 2273 ms | 4079 ms | 3749 ms | 3911 ms |
+| VR 1.4.15.0, RealmLorkhan | 18 ms | 3292 ms | 2982 ms | 2931 ms | 2539 ms |
+
+Each game delivered four final records. The door went to `DemoGreedy`
+and the radio to `DemoShared`. Both prohibitions had zero vocabulary
+scores, no bids and no winners. The synthetic “Не закрывай дверь”
+matched all words. In the recording “Дверьми не хлопай”, the model retained
+“не” but heard the last verb as “хвапать”. Only three of four texts
+matched in full. No startup probe became a command. Each game exited
+with code 0. Both tickets closed, restoration reported no errors and
+the original saves matched. VR used a virtual driver. No physical audio
+device was tested.
+
 ## Source
 
 Adapted from Skyrim Autotest at `d0bdb4f0210ca54bff7ce8a16d033f6e70bc9fea`.
