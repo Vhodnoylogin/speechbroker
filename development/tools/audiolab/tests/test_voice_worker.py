@@ -485,6 +485,44 @@ class Audio(unittest.TestCase):
             self.assertIs(clip, sample)
             self.assertEqual(start, 0)
 
+    def test_exact_silence_does_not_move_soft_speech_within_a_millisecond(self):
+        core = np.full(28672, .05, dtype="float32")
+        core[:8000] = 3 / 32768
+        # Low nonzero samples at the edges must not become silent padding.
+        core[:3] = -1 / 32768
+        core[-2:] = 2 / 32768
+        core[12000:18000] = 0
+        for shift in range(16):
+            for left, right in ((shift, 16 - shift), (12800 + shift, 25600 - shift)):
+                with self.subTest(left=left, right=right):
+                    pcm = np.pad(core, (left, right))
+                    clip, start = voice._short_command(pcm)
+                    self.assertTrue(np.shares_memory(clip, pcm))
+                    self.assertEqual(start, (left + 8) // 16)
+                    np.testing.assert_array_equal(clip, core)
+        for side in (0, 1):
+            pad = (side, 1 - side)
+            clip, start = voice._short_command(np.pad(core, pad))
+            np.testing.assert_array_equal(clip, core)
+            self.assertEqual(start, 0)
+
+    def test_fractional_padding_does_not_shift_or_duplicate_the_worker_clock(self):
+        self.provider.model = "whisper-small"
+        core = np.full(16000, .03, dtype="float32")
+        core[:8000] = .0005
+        word = Fragment(25, 840, "Не надо.", score=.9, ends_sentence=True)
+        self.provider.recognizer.recognize.return_value = ModelAnswer("m", 10, [word])
+        for shift in (1, 7, 8, 15):
+            pcm = np.pad(core, (12800 + shift, 25600 - shift))
+            with patch.object(voice, "cut_at_end", return_value=False) as cut:
+                out = self.provider.recognize("test", pcm, 760, time.monotonic() + 10)
+            origin = 760 + 800 + (shift + 8) // 16
+            self.assertEqual((out["startMs"], out["endMs"], out["audioMs"]),
+                             (origin + 25, origin + 840, 4160))
+            np.testing.assert_array_equal(self.provider.recognizer.recognize.call_args.args[0], core)
+            self.assertIs(cut.call_args.args[0], pcm)
+            self.assertEqual(cut.call_args.args[1], 4160 - out["endMs"])
+
     def test_decoder_lead_is_counted_once_and_the_tail_check_sees_full_audio(self):
         core = np.zeros(24000, dtype="float32")
         core[:160] = 10 / 32768
@@ -560,6 +598,10 @@ class Audio(unittest.TestCase):
         np.testing.assert_array_equal(adapter.model.transcribe.call_args.args[0], signal)
         read(soft, False, None)
         read(signal, True, None)
+        read(np.pad(signal, (1, 15)), True, None)
+        np.testing.assert_array_equal(adapter.model.transcribe.call_args.args[0], signal)
+        read(np.pad(signal, (160, 159)), True, None)
+        read(np.pad(signal, (160, 160)), True, "Скажи,")
         read(strong, True, None)
         read(np.concatenate((soft, soft)), True, None)
         self.provider.device = "cuda"

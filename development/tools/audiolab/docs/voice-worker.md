@@ -272,12 +272,15 @@ the trigger. Reads follow cumulative sample positions to avoid drift.
 For short commands Whisper Small keeps up to 800 ms of the input on
 either side of detected speech. A long wait outside a quiet opening can
 push an otherwise short command past the decoder's two-second threshold.
-For this case the worker excludes outer silence from decoding, in whole
-milliseconds. It changes no interior samples. Timing, the end-of-speech
-check and the reported duration still refer to the full recording.
+For a quiet opening the worker excludes exact leading and trailing zeros
+from decoding at sample precision. Even a single zero can affect the
+reading. With at least 20 ms of padding it can also exclude whole
+milliseconds of dither at the new edges. Interior samples stay intact.
+The worker restores the leading offset rounded to the nearest millisecond.
+The end-of-speech check and reported duration use the full recording.
 
-In `listen` on CPU, when Small selects that shorter window for a quiet
-onset, the decoder also receives “Скажи,” as preceding context for this
+In `listen` on CPU, when Small excludes at least 20 ms of padding for a
+quiet onset, the decoder also receives “Скажи,” as preceding context for this
 one request. Rate conversion had sometimes turned a soft three-word
 command into a different phrase without “не”. The cue provides a sentence
 opening without specifying the next words or their polarity. It never

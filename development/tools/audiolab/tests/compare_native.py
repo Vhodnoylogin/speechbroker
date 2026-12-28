@@ -46,14 +46,29 @@ def read_result(reply, request_id, serial=1):
     return " ".join(part["text"].strip() for part in reply["fragments"]).strip()
 
 
-def exchange_audio(child, logs, samples, turn_id, request_id, serial, final):
+def check_clock(fragments, origin_ms):
+    # Raw whisper.cpp times are in centiseconds. The child adds the
+    # skipped padding to both ends. Clamping happens later in the adapter.
+    previous = origin_ms
+    for part in fragments:
+        start, end = part["startMs"], part["endMs"]
+        check(previous <= start <= end, "Overlapping or reversed native fragments")
+        check((start - origin_ms) % 10 == (end - origin_ms) % 10 == 0,
+              "Native fragment not mapped back to the original audio clock")
+        previous = end
+
+
+def exchange_audio(child, logs, samples, turn_id, request_id, serial, final, *, origin_ms=None):
     # An interim in the offset sweep must preserve the marker on the
     # first read. One millisecond disables optional review in the child.
     # This test has no adapter enforcing a wall-clock deadline.
     body = wire.request_body(request_id, turn_id, serial, final, samples, deadline_ms=0 if final else 1)
     request = wire.frame(wire.REQUEST, body)
     reply = wire.parse_reply(wire.exchange(child, wire.REPLY, logs, request))
-    return read_result(reply, request_id, serial), reply["latencyMs"]
+    text = read_result(reply, request_id, serial)
+    if origin_ms is not None:
+        check_clock(reply["fragments"], origin_ms)
+    return text, reply["latencyMs"]
 
 
 # The 64-sample shift follows the 1984 ms door command. A sweep in
@@ -62,7 +77,7 @@ def exchange_audio(child, logs, samples, turn_id, request_id, serial, final):
 SAMPLED_OFFSETS = (*range(0, 320, 16), 10, 11, 21, 30, 31, 286)
 
 
-def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS):
+def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, align_onset=True):
     """Move the same human utterance across one adapter block, then repeat it as a final."""
     import numpy as np
     from audiolab.files import read_wav
@@ -70,12 +85,17 @@ def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS):
     source = LAB / "takes/inside-word.wav"
     reference = source.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
     pcm = read_wav(source)
+    check(len(pcm) > 0 and pcm[0] != 0, "Expected the recording to start at its first nonzero sample")
     for turn_id, shift in enumerate(offsets, 1):
         samples = np.ascontiguousarray(aligned(np.pad(pcm, (shift, 0))), dtype="<f4")
         check(0 < len(samples) <= limit, "Recording outside model limits")
+        # The gate moves by whole 320-sample frames, so the input
+        # shift determines the position inside the 160-sample hop.
+        origin = (shift % 160 + 8) // 16 if align_onset else 0
         for serial, name in ((1, "interim"), (2, "final")):
             request_id = (turn_id - 1) * 2 + serial
-            result, ms = exchange_audio(child, logs, samples, turn_id, request_id, serial, serial == 2)
+            result, ms = exchange_audio(child, logs, samples, turn_id, request_id, serial, serial == 2,
+                                        origin_ms=origin)
             yield name, reference, result, ms
 
 
@@ -152,7 +172,7 @@ def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=F
     totals = defaultdict(Counter)
     limit = hello["maxSamples"]
     if phases:
-        readings = phase_readings(child, logs, limit, phases)
+        readings = phase_readings(child, logs, limit, phases, align_onset=bool(hints))
     elif queued:
         readings = queued_readings(child, logs, limit, wire.frame(wire.VOCABULARY, body))
     else:

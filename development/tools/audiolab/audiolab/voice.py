@@ -141,11 +141,10 @@ def write_pcm(path, pcm, *, deadline=None):
             pending.unlink(missing_ok=True)
 
 
-def _quiet_tail(pcm):
-    """Count silence, including dither, without copying the whole recording."""
+def _quiet_tail(pcm, *, floor=2 / 32768):
+    """Count silence down to the selected PCM floor without copying the recording."""
     import numpy as np
 
-    floor = 2 / 32768
     if abs(float(pcm[-1])) > floor:
         return 0
     # A reversed view and one second of scratch space suffice even at
@@ -164,22 +163,31 @@ def _short_command(pcm):
     import numpy as np
     from .voice_io import BLOCK_MS, SILENT_LEAD_MS
 
-    # Whisper Small can discard a soft lead if a padded recording exceeds
-    # its short VAD window. Strip only whole milliseconds below the same
-    # dither floor as the end check. Never crop at a speech threshold.
+    # A single prepended zero can change Small's reading of a quiet word.
+    # Remove exact outer zeros at sample precision. For longer padding
+    # also discount whole milliseconds of dither, measured from the edge
+    # of the nonzero signal so a fractional prefix cannot move the cut.
     step = RATE // 1000
-    left = _quiet_tail(pcm[::-1]) // step
-    right = _quiet_tail(pcm) // step
-    count = len(pcm) - (left + right) * step
-    if left + right < BLOCK_MS or not SILENT_LEAD_MS * step <= count <= 2 * RATE:
+    left = _quiet_tail(pcm[::-1], floor=0)
+    right = _quiet_tail(pcm, floor=0)
+    if left + right >= len(pcm):
         return pcm, 0
-    signal = pcm[left * step:len(pcm) - right * step]
+    inner = pcm[left:len(pcm) - right]
+    before = _quiet_tail(inner[::-1]) // step * step
+    after = _quiet_tail(inner) // step * step
+    if left + right + before + after >= BLOCK_MS * step:
+        left += before
+        right += after
+    count = len(pcm) - left - right
+    if not (left or right) or not SILENT_LEAD_MS * step <= count <= 2 * RATE:
+        return pcm, 0
+    signal = pcm[left:len(pcm) - right]
     # A strong early syllable already survives VAD. Keep the familiar
     # context for these recordings, especially synthesized commands.
     lead = signal[:SILENT_LEAD_MS * step].reshape(-1, BLOCK_MS * step)
     if np.max(np.mean(lead * lead, axis=1)) >= (120 / 32768) ** 2:
         return pcm, 0
-    return signal, left
+    return signal, (left + step // 2) // step
 
 
 def cut_at_end(pcm, after_ms):
@@ -392,13 +400,15 @@ class Voice:
 
     def recognize(self, key, pcm, offset, deadline, *, live=False):
         import numpy as np
+        from .voice_io import BLOCK_MS
 
         if not len(pcm) or np.max(np.abs(pcm)) < 0.001:
             raise VoiceError("no_speech", "No signal")
         self.load_asr()
         check_time(deadline)
         signal, lead = _short_command(pcm) if self.model == "whisper-small" else (pcm, 0)
-        if live and self.device == "cpu" and len(signal) < len(pcm):
+        # Dropping an incidental zero alone should not introduce a cue.
+        if live and self.device == "cpu" and len(pcm) - len(signal) >= BLOCK_MS * (RATE // 1000):
             # Only Small changes the decoder window for a quiet short
             # onset. A continuation cue reduced lost short words after
             # capture rate conversion. It names no test phrase or negation

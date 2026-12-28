@@ -59,14 +59,24 @@ class NativeComparison(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 bench.read_result({**reply, key: value}, 7)
 
+    def test_phase_clock_uses_the_original_buffer_for_both_fragment_edges(self):
+        first = dict(startMs=4, endMs=1804)
+        bench.check_clock([first, dict(startMs=1804, endMs=2004)], 4)
+        for part in [dict(startMs=0, endMs=1804), dict(startMs=4, endMs=1800),
+                     dict(startMs=14, endMs=4), dict(startMs=0, endMs=1800)]:
+            with self.subTest(part=part), self.assertRaises(RuntimeError):
+                bench.check_clock([part], 4)
+        with self.assertRaises(RuntimeError):
+            bench.check_clock([first, dict(startMs=1794, endMs=2004)], 4)
+
     def test_each_shift_has_distinct_requests_for_one_unchanged_recording(self):
         import tempfile
         import numpy as np
 
         calls = []
 
-        def read(child, logs, pcm, turn_id, request_id, serial, final):
-            calls.append((turn_id, request_id, serial, final, pcm.copy()))
+        def read(child, logs, pcm, turn_id, request_id, serial, final, *, origin_ms):
+            calls.append((turn_id, request_id, serial, final, pcm.copy(), origin_ms))
             return "Дверьми не хлопай.", 5
 
         with tempfile.TemporaryDirectory() as directory:
@@ -80,14 +90,19 @@ class NativeComparison(unittest.TestCase):
                 # Reuse the mocked waveform. No model is run here.
                 ids = []
 
-                def count_read(child, logs, pcm, *identity):
-                    ids.append(identity)
+                def count_read(child, logs, pcm, *identity, origin_ms):
+                    ids.append((*identity, origin_ms))
                     return "Дверьми не хлопай.", 1
 
                 with patch.object(bench, "exchange_audio", count_read):
                     count = sum(1 for _ in bench.phase_readings(None, [], 320000, range(320)))
-                self.assertEqual((count, len(ids)), (640, 640))
-                self.assertEqual(ids[-1], (320, 640, 2, True))
+                    self.assertEqual((count, len(ids)), (640, 640))
+                    unaligned = list(bench.phase_readings(None, [], 320000, [10], align_onset=False))
+                self.assertEqual(len(unaligned), 2)
+                self.assertEqual(ids[639], (320, 640, 2, True, 10))
+                self.assertEqual([ids[i * 2][-1] for i in (0, 7, 8, 10, 21, 64, 159, 160)],
+                                 [0, 0, 1, 1, 1, 4, 10, 0])
+                self.assertEqual([row[-1] for row in ids[-2:]], [0, 0])
         self.assertTrue({10, 11, 21, 31, 64, 286}.issubset(bench.SAMPLED_OFFSETS))
         self.assertEqual(len(results), 52)
         self.assertEqual([r[0] for r in results], ["interim", "final"] * 26)
@@ -97,6 +112,7 @@ class NativeComparison(unittest.TestCase):
             self.assertEqual(a[:4], (i + 1, 2 * i + 1, 1, False))
             self.assertEqual(b[:4], (i + 1, 2 * i + 2, 2, True))
             np.testing.assert_array_equal(a[4], b[4])
+            self.assertEqual(a[5], b[5])
 
     def test_offset_sweep_records_failures_and_still_reaches_the_final(self):
         import io
@@ -128,13 +144,15 @@ class NativeComparison(unittest.TestCase):
 
         pcm = array("f", (.25, -.25))
         ok = dict(utteranceId=8, serial=1, status=bench.wire.STATUS_OK,
-                  fragments=[dict(text="Не уходи.")], failed="", lostSamples=0, latencyMs=5)
+                  fragments=[dict(text="Не уходи.", startMs=1, endMs=501)], failed="", lostSamples=0, latencyMs=5)
         original = bench.wire.request_body(8, 7, 1, True, pcm)
         self.assertEqual(original, struct.pack("<qqiiIII", 8, 7, 1, 1, 0, 0, 2) + pcm.tobytes())
         for final in (False, True):
             with patch.object(bench.wire, "exchange") as exchange, \
                     patch.object(bench.wire, "parse_reply", return_value=ok):
-                result = bench.exchange_audio(None, [], pcm, 7, 8, 1, final)
+                with self.assertRaisesRegex(RuntimeError, "original audio clock"):
+                    bench.exchange_audio(None, [], pcm, 7, 8, 1, final, origin_ms=0)
+                result = bench.exchange_audio(None, [], pcm, 7, 8, 1, final, origin_ms=1)
             self.assertEqual(result, ("Не уходи.", 5))
             expected = struct.pack("<qqiiIII", 8, 7, 1, int(final), 0, int(not final), 2)
             self.assertEqual(exchange.call_args.args[3],

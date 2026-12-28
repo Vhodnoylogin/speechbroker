@@ -67,7 +67,15 @@ PCM16 steps) for this measurement only. If the first complete 20 ms block
 at or above 120 PCM16 RMS follows at least 300 ms of quieter signal, it
 uses the original comma list immediately, once. This keeps the marker in
 “Дверьми не хлопай” even if a second decode would exceed the deadline.
-The full buffer goes to Whisper unchanged. The verb may still be wrong.
+The verb may still be wrong.
+
+For this quiet first pass, the child aligns the first nonzero sample
+to Whisper's 10 ms hop. It skips at most 159 exact zeros at the start
+of the buffer. This keeps even the faintest nonzero samples. A shift of
+just ten samples had changed the reading and lost “не”. Both fragment
+timestamps include the skipped interval, rounded to the nearest millisecond.
+The original buffer still determines whether a queued final can reuse a
+result.
 
 For other commands, one fragment with a token score below two thirds
 can trigger a second read with the original list. Moving “Дверьми не хлопай”

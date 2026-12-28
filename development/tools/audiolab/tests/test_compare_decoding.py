@@ -112,7 +112,7 @@ class NegatedTurns(unittest.TestCase):
             with wave.open(str(takes / "inside-word.wav"), "wb") as wav:
                 wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
                 wav.writeframes(samples)
-            sizes = []
+            sizes, starts = [], []
 
             def recognize(path):
                 with wave.open(str(path), "rb") as wav:
@@ -121,6 +121,7 @@ class NegatedTurns(unittest.TestCase):
                 self.assertEqual(raw.count(samples), 1)
                 self.assertFalse(any(raw.replace(samples, b"")))
                 sizes.append(count)
+                starts.append(raw.index(samples) // 2)
                 start = raw.index(samples) // 32
                 return dict(audioMs=(count + 15) // 16, startMs=start, endMs=start + 1200, text=phrase)
 
@@ -128,7 +129,16 @@ class NegatedTurns(unittest.TestCase):
             worker.transcribe.side_effect = recognize
             with patch("check_dialogue.LAB", root), patch("sys.stdout", new_callable=io.StringIO):
                 negated_edges(worker, root)
-                self.assertEqual(sizes, [32000, 32001, 54272, 41472, 67072])
+                self.assertEqual(sizes, [32000, 32001, 54272, 41472, 67072, 28688, 28688, 67072])
+                self.assertEqual(starts, [0, 0, 0, 12800, 12800, 1, 13, 12811])
+                starts.clear()
+                sizes.clear()
+                negated_edges(worker, root, sweep=True)
+                self.assertEqual(len(set(zip(starts, sizes, strict=True))), 36)
+                self.assertEqual([s for s, n in zip(starts, sizes, strict=True) if n == 28688],
+                                 list(range(16)))
+                self.assertEqual([s for s, n in zip(starts, sizes, strict=True) if n == 67072],
+                                 list(range(12800, 12816)))
                 self.assertFalse(list(root.glob("*.wav")))
                 worker.transcribe.side_effect = None
                 worker.transcribe.return_value = dict(audioMs=2000, startMs=0, endMs=1200, text="Дверьми хлопай")

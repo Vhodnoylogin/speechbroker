@@ -227,7 +227,7 @@ def negated_turns(worker, voice, folder):
         print(f"Negation preserved in {label} dialogue, {duration} ms, word edits={edits}")
 
 
-def negated_edges(worker, folder):
+def negated_edges(worker, folder, *, sweep=False):
     """Move a short recorded command across two seconds with silence alone."""
     source = LAB / "takes/inside-word.wav"
     reference = source.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
@@ -236,8 +236,15 @@ def negated_edges(worker, folder):
         count = wav.getnframes()
         pcm = wav.readframes(count)
         check(0 < count < 32000 and len(pcm) == 2 * count, "Expected a complete short recording")
-    additions = ((0, 32000 - count), (0, 32001 - count), (0, 16 * 1600),
-                 (16 * 800, 0), (16 * 800, 16 * 1600))
+    additions = [(0, 32000 - count), (0, 32001 - count), (0, 16 * 1600),
+                 (16 * 800, 0), (16 * 800, 16 * 1600)]
+    if sweep:
+        # Move each utterance within one millisecond without changing
+        # its length. The last case above already covers the long zero shift.
+        additions.extend((i, 16 - i) for i in range(16))
+        additions.extend((16 * 800 + i, 16 * 1600 - i) for i in range(1, 16))
+    else:
+        additions.extend(((1, 15), (13, 3), (16 * 800 + 11, 16 * 1600 - 11)))
     errors = 0
     for index, (lead, tail) in enumerate(additions):
         target = folder / f"edge-{index}.wav"
@@ -400,7 +407,8 @@ def main():
     parser.add_argument("--measure", action="store_true", help="Also time seven local WAVs via the warm client")
     parser.add_argument("--loopback", action="store_true", help="Also exercise simulated endpoints over v1")
     parser.add_argument("--long", action="store_true", help="Also check one continuous WAV over 30 seconds")
-    parser.add_argument("--negation", action="store_true", help="Check two negative WAV turns and silent edges")
+    parser.add_argument("--negation", nargs="?", const="sampled", choices=("sampled", "all"),
+                        help="Check two negative WAV turns and eight or all 36 silence variants")
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
     sys.path[:0] = [str(common / "main"), str(common / "test/tests"), str(LAB), str(LAB / "tests")]
@@ -473,7 +481,7 @@ def main():
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
         if args.negation:
             negated_turns(worker, args.voice, Path(folder))
-            negated_edges(worker, Path(folder))
+            negated_edges(worker, Path(folder), sweep=args.negation == "all")
         if args.long:
             continuous_speech(worker, args.voice, Path(folder) / "длинная.wav")
     if args.loopback:

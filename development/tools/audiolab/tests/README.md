@@ -324,32 +324,48 @@ command must preserve the position of “не”, keep timestamps in the input
 time base and accept one clarification. No microphone or output device
 is opened.
 
-The worker also runs five WAV variants of `inside-word.wav` through
-the same client. Two variants end at exactly 32,000 and 32,001 samples.
-The remaining three add 800 ms of silence before speech, 1,600 ms after
-speech or both. Small dropped “не” even with just the first of these
-tails. The 800 ms VAD padding alone could not remove its sensitivity
-to silent edges. Turbo passed all five without changes.
+The worker runs eight WAV variants of `inside-word.wav` through the same
+client. Two end at exactly 32,000 and 32,001 samples. Three add 800 ms
+of silence before speech, 1,600 ms after speech or both. Three more have
+1 and 15, 13 and 3, or 12,811 and 25,589 samples of silence at the left
+and right edges. The 800 ms VAD padding alone could not remove Small's
+sensitivity to silent edges. Use `--negation all` for all 36 distinct
+inputs, including both sets of 16 shifts below. This needs no physical
+audio device.
 
-For Small, count silence at the edges down to two PCM16 steps. If the
-edges cover at least 20 ms in total and the rest lasts 300–2,000 ms,
-inspect its first 300 ms. When every 20 ms block in that lead is below
-120 RMS on the PCM16 scale, decode the remaining signal. Strong opening
-syllables keep their existing context. Cutting all external quiet time
-unconditionally increased errors on other short commands. The endpoint
-detector, pitch and end check continue to use the original samples.
+For Small, count exact zeros at each end in samples. Measure any
+remaining dither (up to two PCM16 steps) in whole milliseconds. Exclude
+that dither only when the combined padding reaches 20 ms. For a
+remaining signal of 300–2,000 ms, inspect its first 300 ms. When every
+20 ms block in that lead is below 120 RMS on the PCM16 scale, decode
+the remaining signal. Strong opening syllables keep their existing
+context. Cutting all external quiet time unconditionally increased
+errors on other short commands. The endpoint detector, pitch and end
+check continue to use the original samples.
 
-In the five variants Small kept “не” at the correct word index while
-still mishearing the verb. Turbo had no word errors. Silence before a
-command moves the reported segment times with it, without increasing
-`audioMs` a second time.
+A CPU comparison shifted one recording by 0–15 samples, taking the same
+number from the trailing silence. With 800 ms before and 1,600 ms after
+the original take, whole-millisecond trimming lost “не” on 8/16 WAV
+inputs. With only 16 samples of total padding it lost the word on 10/16.
+Sample-accurate trimming preserved it at the expected word index on
+32/32 inputs. All 32 readings still had one verb error. The live CPU
+path kept the marker in 16/16 longer padded inputs before and after the
+change. Silence before a command moves the reported segment times with
+it, without increasing `audioMs` a second time.
 
-After the change the six-thread CPU Small worker retained both markers
-in this dialogue check with one other word error per turn. On 2026-12-28
-UTC, `--negation-pairs` at width 3 produced 138 finals, refused all six
-cuts and rejected silence. It preserved the marker on the one negative
-human recording. Of 32 synthesized negatives it lost two markers (“Не
-рискуй” and “Дверьми не хлопай”). No marker was added in 32 positive
+On 2026-12-28 UTC both six-thread CPU profiles passed
+`--negation all --long --loopback` through the local Autotest client.
+Small preserved the marker on all 36 silence variants with one verb
+error each. Turbo matched all 36 in full. Both isolated WAV turns had
+one word error with Small and none with Turbo. Both models got the
+simulated live prohibition right and refused its interrupted version.
+These WAV variants come from a single speaker.
+
+A separate Small run with `--negation-pairs` at width 3 produced
+138 finals, refused all six cuts and rejected silence. It preserved
+the marker on the one negative human recording. Of 32 synthesized
+negatives it lost two markers (“Не рискуй” and “Дверьми не хлопай”).
+No marker was added in 32 positive
 counterparts. One of 16 controls gained an extra “не” in “Теперь покажи
 дневник”. These are decoder errors that can persist in complete audio.
 
@@ -469,8 +485,12 @@ before sending the second. The interim advertises a one-millisecond
 budget to disable optional review in the child. The final has no such
 limit. This checks both readings independent of host speed. A separate
 paced replay tests real deadlines. A missing answer, marker loss, addition
-or displacement fails the offset check. A wrong verb counts as an edit. Each recorded
-reading in both checks allows at most one word edit.
+or displacement fails the offset check. A wrong verb counts as an edit.
+Each recorded reading allows at most one word edit. The test also checks
+that raw fragment times remain ordered and land on the decoder's 10 ms
+grid after subtracting the expected shift. A separate check with 11
+prefixes from 0 to 159 samples confirmed the same relative fragment
+times for a fixed waveform, including rounding at 7 and 8 samples.
 
 Use `--queued-finals` instead to send both requests before reading either
 answer. Only an uninterrupted, lossless pair with identical samples may
