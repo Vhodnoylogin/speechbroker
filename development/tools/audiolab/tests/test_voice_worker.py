@@ -532,6 +532,42 @@ class Audio(unittest.TestCase):
                 self.assertEqual(options.get("vad_parameters"), expected)
                 self.assertIsNone(options["initial_prompt"])
 
+    def test_live_soft_onset_context_is_per_request_and_contains_no_polarity(self):
+        from audiolab.engine.models import WhisperAdapter
+
+        self.provider.model = "whisper-small"
+        self.provider.device = "cpu"
+        self.provider.recognizer = None
+        with patch.object(WhisperAdapter, "start", return_value=True):
+            self.provider.load_asr()
+        adapter = self.provider.recognizer
+        adapter.model = Mock()
+        adapter.model.transcribe.return_value = [], None
+        signal = np.full(16000, .04, dtype="float32")
+        signal[:8000] = .0005
+        soft = np.pad(signal, (8000, 25600))
+        strong = soft.copy()
+        strong[8000:8400] = .08
+
+        def read(samples, live, expected):
+            with patch.object(voice, "transcript"):
+                self.provider.recognize("request", samples, 0, time.monotonic() + 5, live=live)
+            options = adapter.model.transcribe.call_args.kwargs
+            self.assertEqual(options["initial_prompt"], expected)
+            self.assertFalse(options["condition_on_previous_text"])
+
+        read(soft, True, "Скажи,")
+        np.testing.assert_array_equal(adapter.model.transcribe.call_args.args[0], signal)
+        read(soft, False, None)
+        read(signal, True, None)
+        read(strong, True, None)
+        read(np.concatenate((soft, soft)), True, None)
+        self.provider.device = "cuda"
+        read(soft, True, None)
+        self.provider.device = "cpu"
+        self.provider.model = "whisper-turbo"
+        read(soft, True, None)
+
     def test_zero_word_confidence_differs_from_no_measurement(self):
         from audiolab.engine.models import WhisperAdapter
 

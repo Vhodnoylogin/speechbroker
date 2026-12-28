@@ -390,7 +390,7 @@ class Voice:
         return {"asr": ready, "tts": pcm is not None, "model": self.model, "device": self.device,
                 "elapsedMs": int((time.monotonic() - started) * 1000)}
 
-    def recognize(self, key, pcm, offset, deadline):
+    def recognize(self, key, pcm, offset, deadline, *, live=False):
         import numpy as np
 
         if not len(pcm) or np.max(np.abs(pcm)) < 0.001:
@@ -398,7 +398,14 @@ class Voice:
         self.load_asr()
         check_time(deadline)
         signal, lead = _short_command(pcm) if self.model == "whisper-small" else (pcm, 0)
-        answer = self.recognizer.recognize(signal, RATE)
+        if live and self.device == "cpu" and len(signal) < len(pcm):
+            # Only Small changes the decoder window for a quiet short
+            # onset. A continuation cue reduced lost short words after
+            # capture rate conversion. It names no test phrase or negation
+            # and is local to this call.
+            answer = self.recognizer.recognize(signal, RATE, initial_prompt="Скажи,")
+        else:
+            answer = self.recognizer.recognize(signal, RATE)
         return transcript(key, answer, pcm, offset, decoder_lead=lead)
 
     def perform(self, key, op, args, deadline):
@@ -433,7 +440,7 @@ class Voice:
                                                            deadline, self.threshold, self.pause_ms)
             else:
                 pcm, offset = read_pcm(path), 0
-            return self.recognize(key, pcm, offset, deadline)
+            return self.recognize(key, pcm, offset, deadline, live=op == "listen")
 
         text = args["text"]
         require(isinstance(text, str) and 1 <= len(text) <= 500 and text.strip() and text.isprintable())

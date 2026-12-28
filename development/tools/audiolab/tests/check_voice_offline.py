@@ -289,12 +289,21 @@ def loopback(args, folder):
 
     sys.path.insert(0, str(LAB))
     with patch.dict(sys.modules, sounddevice=fake), patch.dict(os.environ, HF_HUB_OFFLINE="1"):
+        from audiolab.files import read_wav
+        from audiolab.playback import Player
         from audiolab.voice import Voice
+        include_recording = args.takes or args.corpus or args.padded
+        if include_recording:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from check_dialogue import negation_edits
 
+            path = LAB / "takes/inside-word.wav"
+            original = read_wav(path)
+            reference = path.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
         worker = Voice(args.config.resolve(), lock)
         if args.lease_probe:
             native_owner(args.lease_probe, worker, fake, args.voice)
-        for rate in (11025, 44100, 48000):
+        for rate in (11025, 16000, 44100, 48000):
             fake.reset_mock()
             fake.query_devices.return_value = [dict(name="Memory", hostapi=0, default_samplerate=rate,
                                                     max_input_channels=1, max_output_channels=2)]
@@ -315,27 +324,40 @@ def loopback(args, folder):
             samples = output.write.call_args.args[0]
             check(played["played"] and samples.shape[1] == 2
                   and np.array_equal(samples[:, 0], samples[:, 1]), "Stereo playback mismatch")
-            # One short click, one second of lead-in and enough trailing silence
-            # for the longest configurable closing pause.
-            pcm = np.pad(samples[:, 0], (rate, 6 * rate))
-            pcm[:rate // 50] = 0.05
-            position = 0
+            def capture(signal, name):
+                # One short click, one second of lead-in and enough trailing
+                # silence for the longest configurable closing pause.
+                pcm = np.pad(signal, (rate, 6 * rate))
+                pcm[:rate // 50] = 0.05
+                position = 0
 
-            def read(count):
-                nonlocal position
-                start = position
-                position += count
-                return pcm[start:position, None], False
+                def read(count):
+                    nonlocal position
+                    start = position
+                    position += count
+                    return pcm[start:position, None], False
 
-            source.read.side_effect = read
-            heard = job("listen", inputId=endpoints["inputs"][0]["id"], maxMs=10000)
-            source.close.assert_called_once()
-            probe(False)
-            check(heard["final"] and heard["text"].casefold().strip(".?! ") == PHRASE.casefold().strip(".?! ")
-                  and 500 < heard["startMs"] < heard["endMs"] <= heard["audioMs"]
-                  and abs(1000 * position - rate * heard["audioMs"]) <= 500
-                  and heard["audioMs"] == source.read.call_count * 20, "Loopback timing or text mismatch")
-            print(f"PASS simulated {rate} Hz, {heard['audioMs']} ms captured, "
+                source.reset_mock()
+                source.read.side_effect = read
+                heard = worker.perform(f"listen-{name}-{rate}", "listen",
+                                       dict(inputId=endpoints["inputs"][0]["id"], maxMs=10000),
+                                       time.monotonic() + 90)
+                source.close.assert_called_once()
+                probe(False)
+                check(heard["final"] and 500 < heard["startMs"] < heard["endMs"] <= heard["audioMs"]
+                      and abs(1000 * position - rate * heard["audioMs"]) <= 500
+                      and heard["audioMs"] == source.read.call_count * 20, "Loopback timing mismatch")
+                return heard
+
+            heard = capture(samples[:, 0], "radio")
+            check(heard["text"].casefold().strip(".?! ") == PHRASE.casefold().strip(".?! "),
+                  "Loopback text mismatch")
+            detail = ""
+            if include_recording:
+                recorded = capture(Player._resample(original, rate), "recorded")
+                edits = negation_edits(reference, recorded["text"])
+                detail = f"recorded marker retained, word edits={edits}, "
+            print(f"PASS simulated {rate} Hz, {heard['audioMs']} ms captured, {detail}"
                   f"native lease {'checked' if args.lease_probe else 'skipped'}")
 
 

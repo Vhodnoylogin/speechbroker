@@ -106,7 +106,7 @@ class WhisperAdapter(ModelAdapter):
         self.ready = True
         return True
 
-    def recognize(self, pcm, sample_rate: int) -> ModelAnswer:
+    def recognize(self, pcm, sample_rate: int, *, initial_prompt: Optional[str] = None) -> ModelAnswer:
         started = time.time()
         try:
             vad = bool(self.settings.get("vadFilter", True))
@@ -123,7 +123,7 @@ class WhisperAdapter(ModelAdapter):
                 condition_on_previous_text=False,
                 vad_filter=vad,
                 vad_parameters=params,
-                initial_prompt=self._prompt())
+                initial_prompt=self._prompt() if initial_prompt is None else initial_prompt)
             fragments = []
             for seg in segments:
                 fragments.extend(self._split(seg))

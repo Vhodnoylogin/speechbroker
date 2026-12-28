@@ -353,6 +353,44 @@ human recording. Of 32 synthesized negatives it lost two markers (“Не
 counterparts. One of 16 controls gained an extra “не” in “Теперь покажи
 дневник”. These are decoder errors that can persist in complete audio.
 
+### Simulated capture at different device rates
+
+With `check_voice_offline.py --takes --loopback`, each memory endpoint
+returns a synthesized positive check and the original `inside-word.wav`
+in separate turns. `--corpus` and `--padded` also enable the recording
+when combined with `--loopback`. Use `--lease-probe` to include the native
+capture lock. The recording is converted to the selected device rate
+with the player's resampler before the worker converts it back to 16 kHz.
+The test checks the text and the reported audio duration against the
+actual number of samples read.
+
+On 2026-12-28 UTC, the CPU Small worker retained “не” at 11025, 16000,
+44100 and 48000 Hz with one word error each. Turbo matched all words at
+all four rates without a cue. Increasing Small's CPU precision alone had not fixed this loss. With quiet short capture and digital
+padding, “Скажи,” as preceding context helped the decoder continue a
+sentence. The worker passes that cue only as decoder context for one
+request. The returned words all come from that model response.
+
+An exploratory comparison used four conversions (player, linear at
+sample times, SoXR, polyphase) to 11025, 44100 and 48000 Hz with one
+second of lead-in. Eight more player runs used 44100 Hz and leading
+silence of 321, 560, 721, 812, 844, 955, 1316 and 1873 ms. The marker
+was missing in 17 of 20 readings without the cue and one of 20 with it
+(SoXR to 11025 Hz). Every reading still had a word error. These are
+variations of one recording by one speaker. At 11025 and 44100 Hz using
+the player conversion, 18 recordings per rate selected the short window.
+Only the target's edit count changed, from three to one. Refusals stayed
+at three per rate. This comparison included interrupted takes. At 48000 Hz
+the same comparison also saved one edit on another quiet recording.
+
+A separate 44100 Hz check added 320 ms of low-level noise immediately
+before each of the 60 held-out synthesized utterances (uniform integer
+samples from −17 to 17 on the PCM16 scale, seed 728). Of these, 40
+selected the short window. Both readings retained all markers, matched
+34 of the 40 exactly and had six word edits. The cue corrected one verb
+but changed “моё” to “мое” elsewhere. The strict metric counts that
+spelling difference.
+
 ## Native Small comparison
 
 Run [compare_native.py](compare_native.py) with the Audiolab interpreter.

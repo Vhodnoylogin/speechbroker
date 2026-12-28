@@ -276,6 +276,14 @@ For this case the worker excludes outer silence from decoding, in whole
 milliseconds. It changes no interior samples. Timing, the end-of-speech
 check and the reported duration still refer to the full recording.
 
+In `listen` on CPU, when Small selects that shorter window for a quiet
+onset, the decoder also receives “Скажи,” as preceding context for this
+one request. Rate conversion had sometimes turned a soft three-word
+command into a different phrase without “не”. The cue provides a sentence
+opening without specifying the next words or their polarity. It never
+becomes a prefix added by the worker to the returned text. Other requests,
+including WAV transcription, do not receive it.
+
 Turbo and commands longer than two seconds use the decoder's usual
 padding. Speech recognition can still miss a quiet word or introduce a
 negation. The worker never inserts or removes words to correct a guess.
