@@ -133,9 +133,9 @@ def parse_reply(body):
             'failed': failed}
 
 
-def request_body(utterance_id, turn_id, serial, final, samples):
+def request_body(utterance_id, turn_id, serial, final, samples, *, lost_samples=0, deadline_ms=0):
     head = struct.pack('<qqiiIII', utterance_id, turn_id, serial, 1 if final else 0,
-                       0, 0, len(samples))
+                       lost_samples, deadline_ms, len(samples))
     return head + samples.tobytes()
 
 

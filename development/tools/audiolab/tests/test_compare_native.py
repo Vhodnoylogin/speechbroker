@@ -59,6 +59,51 @@ class NativeComparison(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 bench.read_result({**reply, key: value}, 7)
 
+    def test_each_shift_has_distinct_requests_for_one_unchanged_recording(self):
+        import tempfile
+        import numpy as np
+
+        calls = []
+
+        def read(child, logs, pcm, turn_id, request_id, serial, final):
+            calls.append((turn_id, request_id, serial, final, pcm.copy()))
+            return "Дверьми не хлопай.", 5
+
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            (lab / "takes").mkdir()
+            (lab / "takes/inside-word.txt").write_text("Дверьми не хлопай.", encoding="utf-8")
+            signal = np.linspace(.01, .05, 16000, dtype=np.float32)
+            with patch.object(bench, "LAB", lab), patch("audiolab.files.read_wav", return_value=signal), \
+                    patch.object(bench, "exchange_audio", side_effect=read):
+                results = list(bench.phase_readings(None, [], 320000))
+        self.assertEqual(len(results), 44)
+        self.assertEqual([r[0] for r in results], ["interim", "final"] * 22)
+        self.assertEqual(len({row[4].tobytes() for row in calls}), 22)
+        for i in range(22):
+            a, b = calls[2 * i:2 * i + 2]
+            self.assertEqual(a[:4], (i + 1, 2 * i + 1, 1, False))
+            self.assertEqual(b[:4], (i + 1, 2 * i + 2, 2, True))
+            np.testing.assert_array_equal(a[4], b[4])
+
+    def test_phases_request_one_interim_without_optional_review(self):
+        import struct
+        from array import array
+
+        pcm = array("f", (.25, -.25))
+        ok = dict(utteranceId=8, serial=1, status=bench.wire.STATUS_OK,
+                  fragments=[dict(text="Не уходи.")], failed="", lostSamples=0, latencyMs=5)
+        original = bench.wire.request_body(8, 7, 1, True, pcm)
+        self.assertEqual(original, struct.pack("<qqiiIII", 8, 7, 1, 1, 0, 0, 2) + pcm.tobytes())
+        for final in (False, True):
+            with patch.object(bench.wire, "exchange") as exchange, \
+                    patch.object(bench.wire, "parse_reply", return_value=ok):
+                result = bench.exchange_audio(None, [], pcm, 7, 8, 1, final)
+            self.assertEqual(result, ("Не уходи.", 5))
+            expected = struct.pack("<qqiiIII", 8, 7, 1, int(final), 0, int(not final), 2)
+            self.assertEqual(exchange.call_args.args[3],
+                             bench.wire.frame(bench.wire.REQUEST, expected + pcm.tobytes()))
+
     def test_only_the_command_benchmark_overrides_child_threads(self):
         place = dict(exe="child", weights="weights", library="lib")
         with patch.object(bench.wire.subprocess, "Popen") as start:

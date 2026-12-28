@@ -316,6 +316,14 @@ It reports up to one other word substitution separately. Each turn
 should produce one text request for clarification and no game action.
 The test provides this response explicitly.
 
+Combining `--negation` and `--loopback` also routes “Не закрывай дверь.”
+through the 44.1 kHz memory driver, the real worker and the Autotest
+client. The first capture stops at 1650 ms with a one-second lead. It must
+release the audio lock and deliver nothing. A fresh capture of the whole
+command must preserve the position of “не”, keep timestamps in the input
+time base and accept one clarification. No microphone or output device
+is opened.
+
 The worker also runs five WAV variants of `inside-word.wav` through
 the same client. Two variants end at exactly 32,000 and 32,001 samples.
 The remaining three add 800 ms of silence before speech, 1,600 ms after
@@ -378,23 +386,66 @@ Neither test stores the transcripts.
 | Original comma list | 88/138 | 79/455 | 2 | 1 |
 | No hints | 101/138 | 62/455 | 3 | 0 |
 | Separate sentences only | 99/138 | 61/455 | 4 | 0 |
-| Separate sentences with a second reading for low scores | 100/138 | 59/455 | 2 | 0 |
+| Separate sentences with a second reading below 2/3 | 100/138 | 59/455 | 2 | 0 |
+| Separate sentences with a second reading below 0.70 | 99/138 | 61/455 | 2 | 0 |
 | Original list on the separate set | 44/60 | 18/183 | 0 | 1 |
-| Revised policy on the separate set | 47/60 | 14/183 | 0 | 0 |
+| Either review threshold on the separate set | 47/60 | 14/183 | 0 | 0 |
 
 The initial comparison used the 34 human recordings, four synthetic
 takes, 20 dialogue lines, 32 pairs and 16 controls. Every utterance in
 the table yielded a nonempty result. Replacing the list with sentence
 hints alone lost “не” on the recorded “Дверьми не хлопай”. A second
 reading with the list preserved it while the verb was still wrong. The
-score threshold was chosen on these 138 examples before measuring the
-revised policy separately on 60 other synthesized inputs.
+first threshold was chosen on these 138 examples before measuring the
+revised policy separately on 60 other synthesized inputs. The 0.70
+threshold came later, after varying the start of the recorded command
+within a capture block. It recovered “не” at all the measured offsets,
+with one fewer exact affirmative command on the original set.
+
+That wider threshold did not help when the first read used half the
+deadline. A quiet onset now selects the original list up front, regardless
+of how much time is left. Other single fragments still use the two-thirds
+threshold. The change applies only to Russian Small with a vocabulary.
 
 Small still missed “не” on the synthesized “Не рискуй” and “Дверьми не
 хлопай”. Their scores were 0.801 and 0.825. The first reading can be
 confidently wrong. A single human recording with a negation cannot
 establish accuracy across Russian speakers or physical microphones.
 
+
+### Sensitivity to the capture boundary
+
+Add `--capture-phases` to the native comparison to check the original
+recording “Дверьми не хлопай” in isolation. The program prefixes 0 to
+19 ms of silence in 1 ms steps plus two fractional offsets (30 and
+286 samples). In particular, the 1,984 ms door command followed by a
+whole number of seconds puts the next onset four milliseconds into a
+20 ms block. This had reproduced a lost “не” in paced playback even
+when the isolated command kept it.
+
+The comparison submits every input twice under separate request IDs
+as an interim and a final of one turn. It waits for the first response
+before sending the second. The interim advertises a one-millisecond
+budget to disable optional review in the child. The final has no such
+limit. This checks both readings independent of host speed. A separate
+paced replay tests real deadlines. A missing answer, marker loss, addition
+or displacement fails the offset check. A wrong verb counts as an edit. Each recorded
+reading in both checks allows at most one word edit.
+
+Use `--queued-finals` instead to send both requests before reading either
+answer. Only an uninterrupted, lossless pair with identical samples may
+return the whole interim answer with zero extra inference time. The nine
+controls change the word while preserving the buffer length, one sample,
+the length, the turn, the serial or the loss count on either request, or
+place a vocabulary update or cancellation between the requests. Both
+replies still need their own correct IDs and an intact marker sequence.
+These two checks use existing recordings without synthesis or audio I/O.
+
+On 2026-12-28 UTC, child `4d5a0e43c0ea` retained the marker at the correct
+position in all 22 interims and 22 finals. All 44 readings still had one
+word edit. The queue check returned 20 replies with matching IDs. Only
+the identical pair reused an answer. A different command with the same
+sample count was recognized independently and had no added marker.
 
 ## Continuous speech
 

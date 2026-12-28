@@ -157,10 +157,50 @@ def negation_edits(reference, heard):
     return edits
 
 
-def negated_turns(worker, voice, folder):
-    """Submit the original human recording and one synthetic command as separate WAV events."""
+def ask_again(session, item):
+    """A doubtful reading needs exactly one clarification and no game action."""
     from test_owner_text import Terminal
 
+    prompt = "Повторите, пожалуйста."
+    answer = session.reply(item["commandId"], item["claimId"], prompt, True)
+    terminal = Terminal()
+    check(answer["actionId"] is None
+          and session.receive(item["commandId"], 0, stream=terminal)["status"] == "displayed"
+          and session.receive(item["commandId"], 0, stream=terminal)["status"] == "already-delivered"
+          and terminal.getvalue().count(prompt) == 1 and session.take()["status"] == "waiting",
+          "Expected one clarification and no game action")
+
+
+def negated_listen(worker, play, input_id, lock):
+    """Send a Russian prohibition through the memory driver and the live capture path."""
+    from skyrim_autotest.speech_broker import VoiceError
+
+    command = "Не закрывай дверь."
+    check(play(command, 30)["played"] and not lock.exists(), "Could not stage the negative turn")
+    with conversation() as session:
+        try:
+            session.submit("cut-prohibition", worker=worker, input_id=input_id, max_ms=1650)
+        except VoiceError as exc:
+            check(exc.code == "incomplete", "Unexpected result for an interrupted prohibition")
+        else:
+            raise RuntimeError("An interrupted prohibition became a final turn")
+        check(session.take()["status"] == "waiting" and not lock.exists(),
+              "Interrupted prohibition reached the agent or kept the lease")
+        check(play(command, 10)["played"] and not lock.exists(), "Could not stage a fresh prohibition")
+        ack = session.submit("negated-live", worker=worker, input_id=input_id)
+        item = session.take()
+        check(item["status"] == "delivered" and item["kind"] == "asr.final"
+              and item["commandId"] == ack["commandId"], "Live prohibition failed to arrive")
+        meta = item["metadata"]
+        check(meta["provider"] == "speech-broker-v1" and meta["utteranceId"] and not lock.exists()
+              and 500 < meta["startMs"] < meta["endMs"] <= meta["audioMs"], "Live timing or lease lost")
+        edits = negation_edits(command, item["text"])
+        ask_again(session, item)
+    print(f"Negation preserved via simulated live capture, cut refused, word edits={edits}")
+
+
+def negated_turns(worker, voice, folder):
+    """Submit the original human recording and one synthetic command as separate WAV events."""
     original = LAB / "takes/inside-word.wav"
     reference = original.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
     recorded = folder / original.name
@@ -183,14 +223,7 @@ def negated_turns(worker, voice, folder):
             check(meta["wavSha256"] == digest and meta["audioMs"] == duration
                   and 0 <= meta["startMs"] < meta["endMs"] <= duration, "WAV identity or timing mismatch")
             edits = negation_edits(expected, item["text"])
-            prompt = "Повторите, пожалуйста."
-            answer = session.reply(item["commandId"], item["claimId"], prompt, True)
-            terminal = Terminal()
-            check(answer["actionId"] is None
-                  and session.receive(item["commandId"], 0, stream=terminal)["status"] == "displayed"
-                  and session.receive(item["commandId"], 0, stream=terminal)["status"] == "already-delivered"
-                  and terminal.getvalue().count(prompt) == 1 and session.take()["status"] == "waiting",
-                  "Expected one clarification and no game action")
+            ask_again(session, item)
         print(f"Negation preserved in {label} dialogue, {duration} ms, word edits={edits}")
 
 
@@ -354,6 +387,8 @@ def simulated_turns(args):
                   and not lock.exists(), "Looped response did not match the reply")
             print(f"PASS {ready['model']} simulated endpoints via v1, busy and cut to text to voice, "
                   "one final and one answer, hearing unconfirmed, no game action")
+            if args.negation:
+                negated_listen(worker, play, source["id"], lock)
 
 
 def main():
