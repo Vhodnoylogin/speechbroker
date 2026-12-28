@@ -124,7 +124,33 @@ worker. Only this second check runs ASR. These variants are generated
 in the test directory and discarded.
 
 The direct check matched all 3,520 labels, including 960 interruptions.
-At the protocol boundary Small accepted all 32 complete variants with
-their full durations and refused all 12 interruptions. A recording
+At the protocol boundary Small and Turbo each accepted all 32 complete
+variants with their full durations and refused all 12 interruptions. A recording
 with a noise gate may resemble an abrupt cut. These signal checks
 cannot establish the player's intent.
+
+## Pitch comparison
+
+Build [voice-prosody](../../../adapter-voice/tests/README.md) with the
+Voice Adapter tests. From the Speech Broker checkout set `$probe` to
+the absolute path of `voice-prosody.exe` and use the Audiolab interpreter.
+
+```powershell
+$lab = (Resolve-Path development/tools/audiolab).Path
+& "$lab/.venv/Scripts/python.exe" -IB -X utf8 "$lab/tests/check_prosody.py" $probe
+```
+
+The check sends the same local float32 samples to each tracker and checks
+each pitch, the number of complete 40 ms windows and the estimate of
+terminal fall. It holds the speaker range at 100–300 Hz to isolate the
+fall calculation. The live range uses a histogram while Audiolab uses
+percentiles of the available recording. The test does not compare those
+two range estimators.
+
+On 2026-12-28 UTC Audiolab initially omitted the last complete window on
+nine of the 45 inputs. The native tracker retained it. After aligning
+window boundaries, the PCM16 noise floor and the 100 ms lower limit for
+terminal fall, both trackers agreed across 5,019 windows in the 45 WAVs
+and 286 windows in 17 synthetic signals. The comparison used relative
+tolerance 0.000001 for pitch and absolute tolerance 0.000001 for fall.
+The probe also refused five malformed inputs without returning a track.

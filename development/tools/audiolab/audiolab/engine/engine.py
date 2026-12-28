@@ -150,8 +150,7 @@ class VoiceRecognizeEngine:
             tail = spans[-1]
             at = int(tail.start_ms * self.sample_rate / 1000)
             to = min(len(audio), int(tail.end_ms * self.sample_rate / 1000))
-            if to - at > self.sample_rate // 10:
-                fall = terminal_fall(audio[at:to], self.sample_rate, turn.pitch)
+            fall = terminal_fall(audio[at:to], self.sample_rate, turn.pitch)
 
         with self._lock:
             if self._turn is not turn:

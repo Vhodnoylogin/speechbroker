@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """The model driver of the tooling, and the pool that deals sound out to drivers.
 
-Reference only. In the game a model is a model mod behind the contract
+Audiolab's voice worker uses WhisperAdapter directly. In the game a
+model is a model mod behind the contract
 `adapter-voice/contract/speechbroker-voice-model.h`, and the dealing out is
 `adapter-voice/src/models/`. See the package docstring.
 

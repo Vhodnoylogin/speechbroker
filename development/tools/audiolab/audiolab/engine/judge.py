@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Whether the sentence is finished.
 
-Reference only: the runtime is `adapter-voice/src/turn/Completeness.cpp`.
+Audiolab's voice worker uses this judge. The game runs
+`adapter-voice/src/turn/Completeness.cpp`.
 See the package docstring.
 
 The main thing here is not the formula but how little of it is needed. Inside

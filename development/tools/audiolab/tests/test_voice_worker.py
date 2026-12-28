@@ -39,6 +39,26 @@ def run(provider, *lines):
     return [json.loads(line) for line in output.getvalue().splitlines()]
 
 
+class Prosody(unittest.TestCase):
+    def test_exact_final_window_and_pcm16_noise_floor(self):
+        from audiolab.engine.prosody import track_f0
+
+        signal = np.where(np.arange(1601) % 80 < 40, 1., -1.)
+        for length, frames in ((639, 0), (640, 1), (641, 1), (959, 1), (960, 2), (1600, 4)):
+            with self.subTest(length=length):
+                self.assertEqual(track_f0(signal[:length] / 8, 16000), [200.] * frames)
+        self.assertEqual(track_f0(signal / 32768, 16000), [0.] * 4)
+        self.assertEqual(track_f0(signal * (1.1 / 32768), 16000), [200.] * 4)
+
+    def test_short_fragment_cannot_supply_a_terminal_fall(self):
+        from audiolab.engine.prosody import PitchRange, terminal_fall
+
+        signal = np.where(np.arange(1601) % 80 < 40, .125, -.125)
+        span = PitchRange(100, 300, 8)
+        self.assertIsNone(terminal_fall(signal[:1600], 16000, span))
+        self.assertEqual(terminal_fall(signal, 16000, span), .5)
+
+
 class Protocol(unittest.TestCase):
     def test_isolated_process_without_config(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -9,6 +9,11 @@ and the UTF-8 length limit. The scheduler test inserts a short deadline
 while the timer is waiting for a longer one. The WAV tests need a
 Python interpreter at CMake configuration time.
 
+`voice-prosody` exercises the 40 ms pitch window, 20 ms hop and 100 ms
+minimum for terminal fall. It also accepts local samples over a pipe
+for an optional [comparison with Audiolab](../../tools/audiolab/tests/README.md#pitch-comparison).
+The comparison runs outside the game with the same tracker used by the DLL.
+
 `voice-probe-ownership` registers two model stubs and keeps capture off.
 Each silence probe belongs to one model. An answer carrying the other
 model's ID, a repeated completion and the loser of two simultaneous

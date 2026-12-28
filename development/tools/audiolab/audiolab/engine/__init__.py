@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""The reference recognition engine, in python. NOT the one that runs in the game.
+"""The Python recognition engine for Audiolab.
 
-    THE RUNTIME IMPLEMENTATION IS THE C++ UNDER adapter-voice/src/.
-    This package is reference tooling only: it exists so that the benches, the
-    calibration and the offline replay can drive a whole recognition path from
-    a wav file to the pieces a bridge would receive, without the game, and so
-    that every number in the adapter can be traced back to the line of python
-    it was measured with (docs/dissolving-the-voice-branch.md).
+    The game runs the C++ implementation under adapter-voice/src/. The local
+    voice worker uses the model driver, fragments, pitch tracking and
+    completeness judge here. Calibration and offline replay exercise the
+    whole recognition path from a WAV file to the pieces a bridge would
+    receive. For the source history and original measurements, see
+    development/docs/dissolving-the-voice-branch.md.
 
     parts       what speech is made of on its way from the microphone to the bridge
     judge       whether the sentence finished on a piece

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """The tone of the speaker: our own measurement, independent of the language model.
 
-Reference only: the runtime is `adapter-voice/src/turn/Prosody.cpp`.
+The local worker and offline tools share this implementation. The game
+uses `adapter-voice/src/turn/Prosody.cpp`.
 See the package docstring.
 
 Why it is needed separately. The punctuation of Whisper is three quarters
@@ -33,20 +34,23 @@ def track_f0(pcm: np.ndarray, rate: int) -> List[float]:
     """The fundamental per frame. Zero where there is no voice."""
     frame = int(rate * FRAME_MS / 1000)
     hop = int(rate * HOP_MS / 1000)
-    if len(pcm) < frame:
+    if frame <= 0 or hop <= 0 or len(pcm) < frame:
         return []
 
     lo = int(rate / MAX_HZ)
     hi = min(int(rate / MIN_HZ), frame - 1)
-    if hi <= lo:
+    if lo <= 0 or hi <= lo:
         return []
 
+    # Match the adapter's RMS floor of one PCM16 quantization step and
+    # count every complete window, including one ending at the final sample.
+    silent = frame * (1.0 / 32768) ** 2
     out: List[float] = []
-    for at in range(0, len(pcm) - frame, hop):
+    for at in range(0, len(pcm) - frame + 1, hop):
         window = pcm[at:at + frame].astype(np.float64)
         window = window - window.mean()
         energy = float(np.dot(window, window))
-        if energy < 1e-6:
+        if energy <= silent:
             out.append(0.0)
             continue
 
@@ -96,7 +100,7 @@ def terminal_fall(pcm: np.ndarray, rate: int, span: PitchRange,
     0.0 - stayed at the top: that is how a continuation sounds.
     None - nothing to judge by: no voice was found, or the range is not known yet.
     """
-    if not span.known:
+    if not span.known or len(pcm) <= rate // 10:
         return None
 
     tail = pcm[-int(rate * tail_ms / 1000):] if len(pcm) else pcm

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """What speech is made of on its way from the microphone to the bridge.
 
-Reference only: the runtime is `adapter-voice/contract/speechbroker-voice-model.h`
-and `adapter-voice/src/turn/`. See the package docstring.
+The local voice worker consumes Fragment and ModelAnswer. The game uses
+`adapter-voice/contract/speechbroker-voice-model.h` and `adapter-voice/src/turn/`.
 
 One rule holds the whole scheme together: a piece is identified by its TIME
 inside the speaking turn, not by its text and not by an ordinal. Then "model A
