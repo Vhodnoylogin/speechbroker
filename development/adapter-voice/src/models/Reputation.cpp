@@ -280,7 +280,8 @@ namespace Voice::Models
 		return std::clamp(value, _settings.minWeight, 1.0);
 	}
 
-	std::int32_t Reputation::DeadlineMs(std::int32_t a_defaultBudgetMs, std::int32_t a_bootstrapSlackMs) const
+	std::int32_t Reputation::DeadlineMs(std::int32_t a_defaultBudgetMs, std::int32_t a_bootstrapSlackMs,
+		bool a_soleFinal) const
 	{
 		const std::lock_guard hold(_lock);
 
@@ -295,13 +296,21 @@ namespace Voice::Models
 			0U;
 
 		// THE BOOTSTRAP IS THE DECLARATION PLUS SLACK, which is engine/engine.py:126
-		// (`timeout=adapter.budget_ms / 1000.0 + 1.0`) in milliseconds. Once the
-		// measurement exists it replaces the declaration whole - the model is what
-		// it does, not what it said.
+		// in milliseconds, before there are enough timings to route the model.
 		if (_latencies.size() < need) {
 			return declared + a_bootstrapSlackMs;
 		}
-		return PercentileOf(_latencies, _settings.latencyPercentile, declared);
+		const auto measured = PercentileOf(_latencies, _settings.latencyPercentile, declared);
+		// A measured slow model leaves the interim roster. Its first
+		// independent final then competes against the p90 of earlier
+		// overlapping calls, some of which only waited for an interim.
+		// With no other model to answer, allow limited scheduling slack.
+		// This changes neither the measured speed nor multi-model waits.
+		if (a_soleFinal && measured > 0 && measured > _settings.fastBelowMs &&
+		    measured < declared && a_bootstrapSlackMs > 0) {
+			return measured + std::min(a_bootstrapSlackMs, declared - measured);
+		}
+		return measured;
 	}
 
 	Reputation::Numbers Reputation::Report() const

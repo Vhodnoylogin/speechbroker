@@ -50,8 +50,7 @@ namespace Voice::Models
 		// fixes the second at 1 and leaves the first to us.
 		int defaultBudgetMs{ 2000 };
 
-		// The slack added to the declared budget until the measured p90 exists.
-		// engine/engine.py:126.
+		// Startup slack and the maximum reserve for a slow model answering alone.
 		int bootstrapSlackMs{ 1000 };
 
 		// How much digital silence the probe carries. One second, as the contract
@@ -335,9 +334,10 @@ namespace Voice::Models
 		Speed Class() const;
 
 		// The per-model deadline for a timed pass: budgetMs + slack until the
-		// samples exist, then the measured p90.
+		// samples exist, then the measured p90 with a bounded reserve
+		// only for a measured slow model answering a final alone.
 		// THREAD: any.
-		std::int32_t BudgetMs() const;
+		std::int32_t BudgetMs(bool a_soleFinal) const;
 
 		// --- the queue of at most one unsent request ---------------------------
 

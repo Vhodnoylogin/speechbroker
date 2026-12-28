@@ -111,6 +111,10 @@ if(BUILD_TESTING)
     add_test(NAME voice-host-exit COMMAND voice-host-exit)
     set_tests_properties(voice-host-exit PROPERTIES TIMEOUT 10)
 
+    add_executable(voice-solo-final tests/solo-final.cpp)
+    target_link_libraries(voice-solo-final PRIVATE voice-test-host)
+    add_test(NAME voice-solo-final COMMAND voice-solo-final)
+
     add_executable(voice-arbiter-winner tests/arbiter-winner.cpp)
     target_link_libraries(voice-arbiter-winner PRIVATE voice-test-host)
     add_test(NAME voice-arbiter-winner COMMAND voice-arbiter-winner)

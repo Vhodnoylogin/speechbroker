@@ -1224,7 +1224,7 @@ namespace Voice::Models
 			std::vector<SpeechBrokerVoiceHandle> expected;
 			expected.reserve(roster.size());
 			for (const auto& model : roster) {
-				budgetMs = std::max(budgetMs, model->BudgetMs());
+				budgetMs = std::max(budgetMs, model->BudgetMs(a_pass.final && roster.size() == 1));
 				expected.push_back(model->Handle());
 			}
 

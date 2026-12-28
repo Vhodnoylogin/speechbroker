@@ -161,9 +161,9 @@ namespace Voice::Models
 		return _standing.MeasuredClass();
 	}
 
-	std::int32_t Model::BudgetMs() const
+	std::int32_t Model::BudgetMs(bool a_soleFinal) const
 	{
-		return _standing.DeadlineMs(_settings.defaultBudgetMs, _settings.bootstrapSlackMs);
+		return _standing.DeadlineMs(_settings.defaultBudgetMs, _settings.bootstrapSlackMs, a_soleFinal);
 	}
 
 	// --- the queue -----------------------------------------------------------

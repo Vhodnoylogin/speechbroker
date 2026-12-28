@@ -115,8 +115,11 @@ completed request does not necessarily mean an extra inference. The shim
 still measures time from submission. No audio is saved by the probe.
 
 The CPU profile declares an 8 s budget. Once the adapter has five latency
-samples it uses the measured p90. Under changing CPU load a later request
-can time out even within 8 s. Keep this failure separate from a wrong
+samples it uses the measured p90, with a bounded reserve when a slow
+model alone must produce the final. The `voice-solo-final` test covers
+a 3103 ms measured p90 and an 8000 ms declaration. The independent final
+gets 4103 ms, while interim and shared waits stay at 3103 ms. Under changing
+CPU load a later request can still time out within 8 s. Keep this failure separate from a wrong
 transcription. In particular a missing fourth publication is a failed
 replay even when the adapter published both earlier prohibitions.
 

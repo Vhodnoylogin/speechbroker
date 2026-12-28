@@ -194,9 +194,11 @@ namespace Voice::Models
 
 		// The deadline a pass is given when this model is in it:
 		// budgetMs + slack until latencySamplesNeeded samples exist, then the
-		// measured p90 (engine/engine.py:126, engine/reputation.py:83-93).
+		// measured p90. A sole, measured slow final can use at most one
+		// slack interval within its declared budget.
 		// a_defaultBudgetMs stands in when the model declared 0.
-		std::int32_t DeadlineMs(std::int32_t a_defaultBudgetMs, std::int32_t a_bootstrapSlackMs) const;
+		std::int32_t DeadlineMs(std::int32_t a_defaultBudgetMs, std::int32_t a_bootstrapSlackMs,
+			bool a_soleFinal = false) const;
 
 		// For the log and for a report. A plain copy of the counters, so that
 		// nothing outside holds a reference into the record.

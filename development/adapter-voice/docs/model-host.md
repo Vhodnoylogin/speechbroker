@@ -170,10 +170,19 @@ before that. `finalOnly` models are always excluded from interim passes. If the 
 be empty because every installed model is `finalOnly`, run no interim passes at all and say so once
 — do not ask a `finalOnly` model anyway.
 
-**The deadline bootstrap** is `budgetMs + 1000 ms` until five latency samples exist, then the
-measured p90. `budgetMs == 0` means the adapter's own default. Latencies are **not** persisted
-between runs: hardware and surroundings change, and a stored number would look like a measurement
-without being one.
+**The initial deadline** is `budgetMs + bootstrapSlackMs` (1000 ms of slack by default)
+until five latency samples exist. Subsequent deadlines use measured p90. If only one
+model is eligible for a final pass and its measured p90 exceeds `fastBelowMs`, it
+can use at most one extra slack interval, up to its declared budget. A smaller
+declaration never reduces the measured allowance. An answer closes a single-model
+pass as soon as it arrives. No reserve applies to interim passes or shared deadlines.
+
+This covers a transition from overlapping interim and final requests to a single
+full decode per turn. The earlier latencies include requests that only waited for
+the same audio to finish. A slight increase in inference time could otherwise
+discard the only reading. The reserve never enters the latency samples or speed
+classification. `budgetMs == 0` means the adapter's own default. The adapter starts
+each session with fresh timings.
 
 **The busy rate** is a sliding window per model. Above one half, drop the model from the interim
 roster and offer it final passes only; still above it there, drop it for the session. One log line
