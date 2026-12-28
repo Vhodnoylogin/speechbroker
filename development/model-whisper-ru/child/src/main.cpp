@@ -18,6 +18,7 @@
 // them to the adapter's Host::Log verbatim and the adapter writes them down. A
 // console this process does not have is not a place to put a message.
 
+#include "QueuedInterim.h"
 #include "Recogniser.h"
 #include "SelfTest.h"
 
@@ -37,7 +38,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
+#include <utility>
 #include <thread>
 #include <vector>
 
@@ -55,6 +58,19 @@ namespace
 
 	HANDLE g_out = nullptr;
 	HANDLE g_in = nullptr;
+
+	// Do not hold speech while waiting for a later turn. Peek without
+	// consuming data and keep the interim only when the next request
+	// header is already in the pipe. Any other frame breaks the pair.
+	bool NextRequestStarted()
+	{
+		std::uint8_t bytes[Wire::kHeaderBytes]{};
+		DWORD count = 0;
+		Wire::Header header{};
+		return ::PeekNamedPipe(g_in, bytes, Wire::kHeaderBytes, &count, nullptr, nullptr) &&
+		       count == Wire::kHeaderBytes && Wire::DecodeHeader(bytes, sizeof(bytes), header) &&
+		       static_cast<Wire::Type>(header.type) == Wire::Type::Request;
+	}
 
 	bool WriteAll(const std::vector<std::uint8_t>& a_frame)
 	{
@@ -241,8 +257,11 @@ int main(int a_count, char** a_values)
 		return kExitOk;
 	}
 
+	const bool shortCommands = options.language == "ru" && options.modelId == "whisper-ru-small";
+	std::optional<Child::QueuedInterim> pending;
 	std::vector<std::uint8_t> body;
 	for (;;) {
+		auto prior = std::exchange(pending, std::nullopt);
 		std::uint8_t header[Wire::kHeaderBytes]{};
 		if (!ReadAll(header, sizeof(header))) {
 			return kExitOk;  // the shim closed our stdin, or it has gone
@@ -289,6 +308,20 @@ int main(int a_count, char** a_values)
 					Tell(2, "$SBWHISPERRU_LOG_CHILD_FRAME_BROKEN", { "request" });
 					break;
 				}
+				if (prior && prior->Matches(request)) {
+					// Both requests need a complete answer under their own
+					// identity. No second inference ran. The shim still
+					// reports the elapsed time from accepting this final.
+					auto& reply = prior->output;
+					reply.utteranceId = request.utteranceId;
+					reply.serial = request.serial;
+					reply.latencyMs = 0;
+					if (!WriteAll(Wire::EncodeReply(reply))) {
+						return kExitOk;
+					}
+					break;
+				}
+				prior.reset();
 				const auto began = std::chrono::steady_clock::now();
 				std::vector<Child::Piece> pieces;
 				std::string failed;
@@ -323,6 +356,9 @@ int main(int a_count, char** a_values)
 				// utterance and this is where it comes from.
 				if (!WriteAll(Wire::EncodeReply(reply))) {
 					return kExitOk;
+				}
+				if (shortCommands && Child::QueuedInterim::Eligible(request, reply) && NextRequestStarted()) {
+					pending.emplace(Child::QueuedInterim{ std::move(request), std::move(reply) });
 				}
 				break;
 			}

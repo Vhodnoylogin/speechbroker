@@ -444,11 +444,13 @@ namespace WhisperRu::Child
 
 				using Clock = std::chrono::steady_clock;
 				const auto began = Clock::now();
-				if (!Decode(a_samples, m_prompt.First(), a_pieces, a_failed)) {
+				const bool keepList = m_prompt.SoftLead(a_samples);
+				const auto& first = keepList ? m_prompt.list : m_prompt.First();
+				if (!Decode(a_samples, first, a_pieces, a_failed)) {
 					return false;
 				}
 				const auto took = std::chrono::ceil<std::chrono::milliseconds>(Clock::now() - began);
-				if (m_prompt.Review(a_pieces, took, a_deadlineMs)) {
+				if (!keepList && m_prompt.Review(a_pieces, took, a_deadlineMs)) {
 					std::vector<Piece> original;
 					if (!Decode(a_samples, m_prompt.list, original, a_failed)) {
 						a_pieces.clear();

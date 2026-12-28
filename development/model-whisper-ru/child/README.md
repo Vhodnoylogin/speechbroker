@@ -61,11 +61,20 @@ start of a phrase and keeps the remaining spelling. Ending a comma-separated
 prompt with an unfinished list biased the test command “Не закрывай дверь”
 towards “не закрывает дверь”.
 
-For one fragment with a token score below 0.70, the child can read the same
-buffer again using the original list. On the recording “Дверьми не хлопай”,
-moving the same audio within one 20 ms capture block changed the first score
-from 0.6334 to 0.6791. A threshold of two thirds did not cover that variation.
-The threshold is a CPU tuning choice. It does not certify meaning.
+For a command up to two seconds long, the child checks for a quiet lead
+before deciding which prompt to use. It skips digital padding (up to two
+PCM16 steps) for this measurement only. If the first complete 20 ms block
+at or above 120 PCM16 RMS follows at least 300 ms of quieter signal, it
+uses the original comma list immediately, once. This keeps the marker in
+“Дверьми не хлопай” even if a second decode would exceed the deadline.
+The full buffer goes to Whisper unchanged. The verb may still be wrong.
+
+For other commands, one fragment with a token score below two thirds
+can trigger a second read with the original list. Moving “Дверьми не хлопай”
+within one 20 ms block changed its sentence-prompt score from 0.6334 to
+0.6791. Raising the review threshold to 0.70 also repeated a correct
+“Проверка связи” at 0.6966. Handling the quiet lead first avoids both
+dependencies on timing. Scores do not certify meaning.
 A single fragment from this second read
 replaces the first one with all its own timings and scores. Empty or multi-part
 second readings leave the first intact. No words are inserted into a result.
@@ -74,6 +83,14 @@ A positive `deadlineMs` must exceed twice the measured time of the first
 read to attempt another. This estimate cannot bound native inference time.
 One request still produces one reply. An empty vocabulary, other languages and
 the Turbo profile keep their usual single read.
+
+For Russian Small, a final request already waiting in the pipe can reuse
+the complete preceding interim result. Both must be lossless, in the same
+turn, with consecutive serials, increasing IDs and byte-identical samples.
+Any intervening frame, including a vocabulary update, breaks the pair. The
+child does not keep the pair while waiting for the next request header.
+The final has its own ID and serial. Zero child inference time means that
+no extra decode ran. The shim still measures the full response latency.
 
 ## What is here
 

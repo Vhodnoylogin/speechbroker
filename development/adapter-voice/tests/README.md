@@ -109,7 +109,16 @@ After five latency samples a measured slow model leaves the interim
 roster, so only the final request may reach it for turn four. The probe
 records the accepted turn IDs and serials. It requires both requests for
 each earlier turn, the fourth final, and an exact match against completed
-model calls. No audio is saved by the probe.
+model calls. A lossless final already queued with byte-identical audio
+can receive the complete preceding interim result under its own ID. A
+completed request does not necessarily mean an extra inference. The shim
+still measures time from submission. No audio is saved by the probe.
+
+The CPU profile declares an 8 s budget. Once the adapter has five latency
+samples it uses the measured p90. Under changing CPU load a later request
+can time out even within 8 s. Keep this failure separate from a wrong
+transcription. In particular a missing fourth publication is a failed
+replay even when the adapter published both earlier prohibitions.
 
 On 2026-12-27 (UTC) the mixed recording with SHA-256 prefix `e675dd792ded`
 delivered all 1,084,580 samples in four passes. The model reported

@@ -3,6 +3,7 @@
 #include "Recogniser.h"
 
 #include <chrono>
+#include <cmath>
 #include <string_view>
 
 namespace WhisperRu::Child
@@ -39,16 +40,45 @@ namespace WhisperRu::Child
 
 		const std::string& First() const { return sentences.empty() ? list : sentences; }
 
+		// At 16 kHz the start of a short command can be much quieter
+		// than the stressed syllable. Keep the list on the first pass
+		// in this case, even on hosts too slow for a review. Measure
+		// from the first non-dither sample, never trim or change the PCM.
+		bool SoftLead(const std::vector<float>& samples) const
+		{
+			constexpr std::size_t frame = 320;  // 20 ms
+			constexpr std::size_t lead = 15 * frame;
+			constexpr double floor = 120.0 / 32768.0;
+			if (sentences.empty() || samples.size() < lead + frame || samples.size() > 32000) {
+				return false;
+			}
+			std::size_t offset = 0;
+			while (offset < samples.size() && std::abs(samples[offset]) <= 2.0f / 32768.0f) {
+				++offset;
+			}
+			for (std::size_t i = offset; i + frame <= samples.size(); i += frame) {
+				double energy = 0.0;
+				for (std::size_t j = i; j < i + frame; ++j) {
+					const double value = samples[j];
+					energy += value * value;
+				}
+				if (energy >= frame * floor * floor) {
+					return i - offset >= lead;
+				}
+			}
+			return false;
+		}
+
 		bool Review(const std::vector<Piece>& pieces, std::chrono::milliseconds elapsed,
 			std::uint32_t deadlineMs) const
 		{
 			// The score is the geometric mean of token probabilities.
-			// One recorded command crossed 2/3 solely by moving inside
-			// the 20 ms capture block. Use the whole low-score range.
+			// Quiet leads have already been handled, so there is no
+			// need to retry stronger readings to cover their jitter.
 			// Only recheck a weak single fragment if there is still time
 			// for another decode of the same size. Zero means unbounded.
 			return !sentences.empty() && pieces.size() == 1 &&
-			       pieces.front().score >= 0.0f && pieces.front().score < 0.70f &&
+			       pieces.front().score >= 0.0f && pieces.front().score < 2.0f / 3.0f &&
 			       (deadlineMs == 0 || 2 * elapsed < std::chrono::milliseconds(deadlineMs));
 		}
 
