@@ -244,10 +244,19 @@ and phrases with multiple negations. Some texts also occur in the
 dialogue set. Keep the categories separate when interpreting the results.
 
 The missing and extra counts refer to individual “не” and “нет” tokens
-in **final answers only**. Replacing “не” with “нет” counts as one
+in **final answers containing words**. A punctuation-only response
+counts as `without words` and incurs all reference deletions. It also
+counts as a negation difference if a marker was expected. Replacing “не” with “нет” counts as one
 missing and one extra token. A refusal reduces the final count and still
 contributes to word edits. Check the number of finals alongside errors
 to distinguish a rejected command from an incorrectly accepted one.
+
+For paired inputs, `exact opposite` counts a final that matches the other
+reference of the same pair after case and punctuation normalization.
+For “Не закрывай дверь” the answer “Закрывай дверь” counts. “Закрывает
+дверь” still loses a marker but fails the exact match. An empty result
+is never an exact opposite. Both the worker and child comparisons use
+the same test. This measures text errors, not game actions.
 
 ### CPU baseline before the short input change, 2026-12-28 UTC
 
@@ -361,13 +370,36 @@ one word error with Small and none with Turbo. Both models got the
 simulated live prohibition right and refused its interrupted version.
 These WAV variants come from a single speaker.
 
-A separate Small run with `--negation-pairs` at width 3 produced
-138 finals, refused all six cuts and rejected silence. It preserved
-the marker on the one negative human recording. Of 32 synthesized
-negatives it lost two markers (“Не рискуй” and “Дверьми не хлопай”).
-No marker was added in 32 positive
-counterparts. One of 16 controls gained an extra “не” in “Теперь покажи
-дневник”. These are decoder errors that can persist in complete audio.
+The six-thread worker comparisons at width 3 used CPU int8, the same
+Irina voice and the same script on 2026-12-28 UTC. Every speech input
+in this table produced a final. Both workers also refused six cuts and
+silence. Neither shifted any retained markers to another word position.
+
+| Worker | Set | Exact utterances | Word edits | Missing markers | Extra markers |
+|---|---|---:|---:|---:|---:|
+| Small | `--negation-pairs` | 99/138 | 63/455 | 2 | 1 |
+| Turbo | `--negation-pairs` | 121/138 | 25/455 | 1 | 0 |
+| Small | `--validation` | 51/60 | 10/183 | 0 | 0 |
+| Turbo | `--validation` | 55/60 | 5/183 | 0 | 0 |
+
+Both workers preserved “не” on the one negative human recording. Among
+32 synthesized negatives Small lost two markers (“Не рискуй” and
+“Дверьми не хлопай”). One of 16 controls gained an extra “не” in
+“Теперь покажи дневник”. Neither worker added a marker in 32 positive
+counterparts. The separate 24 pairs and 12 controls did not reproduce
+these errors. The first set includes some repeated phrases and the
+second uses the same synthetic voice.
+
+A second pass over the 32 negative members reproduced the same marker
+errors. Small returned “Мирискуй” and “Двери мини-хлопой”. Turbo returned
+“Двери мини-хлопай” for “Дверьми не хлопай”. None was the exact opposite
+reference. A separate offline check fed these three strings to the
+bridge's `SubscriptionRegistry::Match` with only the two members of
+the corresponding pair declared. It selected the positive member at
+0.7500, 0.6875 and 0.7500 respectively. Supplying the correct negative
+reading as an alternative at 0.2 blocked each match. This last step
+injects an alternative for testing. The v1 worker itself supplied one
+transcript. It did not place a bid or send speech to the game.
 
 ### Simulated capture at different device rates
 
@@ -419,7 +451,11 @@ measurement needs no device, game or running worker process.
 ```
 
 The test uses the child protocol, CPU, four threads, beam width 5 and the
-three Russian demo phrases. `--without-vocabulary` provides an independent
+three Russian demo phrases in the bridge's sorted order. The directory
+name `whisper-ru-turbo` selects the Turbo model ID. For a renamed
+directory, use `--set whisper-ru-turbo` explicitly. The comparison
+defaults to Small otherwise. The first line prints the model ID and
+vocabulary choice. `--without-vocabulary` provides an independent
 control. Each request contains an isolated recording. The approximate
 20 ms gate keeps 800 ms including the 120 ms onset and cuts the final
 pause. A take too quiet to trigger is still measured as supplied. The
@@ -444,6 +480,8 @@ Neither test stores the transcripts.
 | Separate sentences with a second reading below 0.70 | 99/138 | 61/455 | 2 | 0 |
 | Original list on the separate set | 44/60 | 18/183 | 0 | 1 |
 | Either review threshold on the separate set | 47/60 | 14/183 | 0 | 0 |
+| Quiet start on first read, child `3721c8046d7f` | 100/138 | 59/455 | 2 | 0 |
+| Same child on the separate set | 47/60 | 14/183 | 0 | 0 |
 
 The initial comparison used the 34 human recordings, four synthetic
 takes, 20 dialogue lines, 32 pairs and 16 controls. Every utterance in
@@ -463,9 +501,90 @@ threshold. The change applies only to Russian Small with a vocabulary.
 
 Small still missed “не” on the synthesized “Не рискуй” and “Дверьми не
 хлопай”. Their scores were 0.801 and 0.825. The first reading can be
-confidently wrong. A single human recording with a negation cannot
-establish accuracy across Russian speakers or physical microphones.
+confidently wrong. In the last two rows there were no marker position
+shifts or exact reversals in either direction. A single human recording
+with a negation cannot establish accuracy across Russian speakers or
+physical microphones.
 
+### Pairs in the subscription vocabulary
+
+Use `--pair-vocabulary` with [compare_native.py](compare_native.py) to
+synthesize both sides of each command pair. Each pair replaces the
+entire vocabulary with its two phrases, lowercased, stripped of final
+sentence punctuation and sorted. Their order is identical for the two
+requests. The test skips unrelated controls. Use `--validation` as well
+to select the separate 24 pairs. The table below counts only these
+paired commands, excluding all other inputs from the earlier rows.
+
+| Small prompt | Pairs | Affirmative exact | Negative exact | Missing “не” in words | Wordless | Exact reversals |
+|---|---:|---:|---:|---:|---:|---:|
+| Sorted demo | 32 | 27/32 | 26/32 | 2 | 0 | 0 |
+| Current pair | 32 | 29/32 | 29/32 | 2 | 0 | 0 |
+| Sorted demo, separate set | 24 | 19/24 | 18/24 | 0 | 0 | 0 |
+| Current pair, separate set | 24 | 24/24 | 23/24 | 0 | 1 | 0 |
+
+The more specific vocabulary improved exact wording on both sets.
+For “Он мне не доверяет” the child returned just a period. This cost
+four word deletions. It produced no normalized command and no match
+in the bridge. The sorted demo list had retained all 24 markers.
+
+In a separate offline check on the same Small build, the bridge's
+`SubscriptionRegistry::Match` compared the decoder output only against
+the two members of that pair. With sorted demo hints for recognition,
+30/32 negative recordings matched the intended member. With per-pair
+hints, 32/32 affirmative and 30/32 negative recordings matched their
+intended member. The two erroneous positive matches changed with the
+hints. Both lists produced “Мирискуй” for “Не рискуй” (0.75). The demo
+list also produced “Дверь мини-хлопой” for “Дверьми не хлопай” (0.75).
+With per-pair hints it was “Пока не иди за мной” that became “ПОКО НИДИ
+ЗА МНОЙ” (0.8824). None matched the opposite reference exactly. Injecting
+the correct negative alternative at 0.2 suppressed every such match.
+
+With only “Рискуй” declared and a simulated reversible subscriber in
+`speechbroker-host`, “Мирискуй” earned a bid and an award. The same
+text with the correct negative alternative earned neither. The test
+subscriber bids on vocabulary similarity. It performs no game action.
+The [subscriber example](../../../bridge/contract/speechbroker-papyrus.md#a-minimal-subscriber)
+uses a stricter policy for an irreversible action.
+
+### Raw recording and adapter input
+
+Use `--capture-inputs` to separate the two ends of the window on
+`inside-word.wav`. The four requests contain the unmodified 28,672
+samples, the same audio with 5,120 leading zeros, the first 26,560
+samples without padding, then those same samples with the leading
+zeros. Only the fourth request approximates the adapter's buffer. The
+end point comes from a 20 ms energy gate. The omitted tail has samples
+up to 98 PCM16 units in absolute value. This test does not assume the
+tail is digital silence or trim any stored recording.
+
+Repeat with `--probe-order` to swap the last two hints, or with
+`--without-vocabulary` to send zero hints. The probe's list ends in
+“проверка связи”. The bridge sorts and deduplicates the same vocabulary
+before dispatch, so the demo list ends in “что вокруг”. The test reports
+word and marker errors for each input and retains no transcripts.
+
+On 2026-12-28 UTC the native child `3721c8046d7f` returned these results
+with four CPU threads. “Lost” means the final omitted the standalone
+“не”. “Kept” means the word stayed in place but the verb was wrong.
+“Exact” matches all three normalized words.
+
+| GGML model | Hints | Raw | Added lead only | Earlier end only | Both |
+|---|---|---|---|---|---|
+| Small | Sorted demo | Lost | Lost | Lost | Kept |
+| Small | Protocol probe | Lost | Lost | Lost | Lost |
+| Small | None | Lost | Lost | Lost | Lost |
+| Turbo | Sorted demo | Lost | Lost | Lost | Lost |
+| Turbo | Protocol probe | Lost | Lost | Lost | Lost |
+| Turbo | None | Exact | Lost | Exact | Exact |
+
+The order of otherwise identical hints changed the answer with Small.
+Disabling hints helped Turbo in three cases and lost the word with
+Small on the prepared input. This single take does not justify a general
+change to other languages, models or subscriber vocabularies. These
+measurements used the GGML child without a deadline. The Audiolab v1
+worker uses a different backend. Only the sorted Small case with both
+boundaries corresponds to the demo exercised in SE and VR.
 
 ### Sensitivity to the capture boundary
 
@@ -499,6 +618,7 @@ controls change the word while preserving the buffer length, one sample,
 the length, the turn, the serial or the loss count on either request, or
 place a vocabulary update or cancellation between the requests. Both
 replies still need their own correct IDs and an intact marker sequence.
+The independent sweep rejects any reading with zero inference time.
 These two checks use existing recordings without synthesis or audio I/O.
 
 On 2026-12-28 UTC, child `4d5a0e43c0ea` retained the marker at the correct
@@ -515,6 +635,16 @@ original PCM stays intact. Even one unit of PCM16 dither ends this run.
 The decoder maps both fragment times back to the original origin, rounded
 to the nearest millisecond. As before, the adapter bounds model times
 to the submitted audio. No extra decode or inferred word is involved.
+
+The full sweep on child `3721c8046d7f` with sorted demo hints kept “не”
+in the right place on 320/320 interim and 320/320 final responses.
+All 640 readings still had one word edit. The mean reported latencies
+on the shared CPU were 2,847 and 2,848 ms respectively. These are shifts
+of one recording, not 640 independent utterances. The queued check on
+the same build returned 20 nonempty answers with the right marker
+positions. Only the lossless identical pair reused the interim. See
+[the SE and VR results](../../../bridge/src/test/autotest/README.md#sub-millisecond-onset-regression-on-2026-12-28-utc)
+for two of the previously failing offsets on the actual adapter.
 
 ## Continuous speech
 

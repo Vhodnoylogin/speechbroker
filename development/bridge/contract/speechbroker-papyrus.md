@@ -91,6 +91,12 @@ position, so declare that variant separately if needed. This check only uses the
 recognized text. It cannot recover a word lost in recognition, determine the full
 meaning of the phrase or prevent a subscriber from bidding independently.
 
+For example, if the decoder hears `не рискуй` as `мирискуй` and gives no other
+reading, the similarity to `рискуй` is 0.75. There is no standalone marker
+in that transcript. An alternative reading of `не рискуй` suppresses both
+matches. Ask the player to confirm consequential actions. Even a high
+similarity score cannot establish intent.
+
 For a bid linked to a vocabulary phrase, the bridge checks the markers again
 when the bid window closes. A correction or conflicting alternative can
 disqualify a pending bid. The original bid stays in the history. If the
@@ -191,6 +197,14 @@ blank nobody reports.
 
 ## A minimal subscriber
 
+This example uses a strict policy for casting a spell. It bids only on an
+exact normalized match and asks the player to confirm the selected spell
+after the award. The subscriber implements `GetKnownSpellNames`,
+`ConfirmSpellWithPlayer` and `CastSpellNamed`. Its confirmation should
+identify the action and target and use a separate input, such as a button.
+A cancellation or a missing answer leaves the spell uncast. Other mods
+can choose their own policy.
+
 ```papyrus
 Scriptname MySpellVoice extends Quest
 
@@ -228,7 +242,7 @@ Event OnHeard(string asEventName, string asEmpty, float afId, Form akSender)
         return
     endIf
     float mine = SpeechBroker.GetVocabularyScore(id, NS)
-    if mine < 0.7
+    if mine < 1.0
         return
     endIf
     if SpeechBroker.GetStateStatus(id, "core.target.looked") == 1
@@ -243,7 +257,13 @@ Event OnAward(string asEventName, string asEmpty, float afId, Form akSender)
     if !SpeechBroker.IsWinner(id, NS)
         return
     endIf
-    bool ok = CastSpellNamed(SpeechBroker.GetVocabularyMatch(id, NS))
+    string spellName = SpeechBroker.GetVocabularyMatch(id, NS)
+    bool ok = false
+    if spellName != "" && SpeechBroker.IsFinal(id) && SpeechBroker.GetVocabularyScore(id, NS) >= 1.0
+        if ConfirmSpellWithPlayer(spellName)
+            ok = CastSpellNamed(spellName)
+        endIf
+    endIf
     SpeechBroker.Done(id, NS, ok)
 EndEvent
 ```

@@ -312,9 +312,22 @@ python -IB -X utf8 tests/protocol-check.py --take door-closed `
     --child $child --library $whisperDll --weights $weights
 ```
 
-The probe sends frames directly to its own test process. It does not
-open an audio endpoint. A decoder can produce a spurious phrase on a
-silence probe. The [native integration check](../../adapter-voice/tests/README.md)
+The default model ID is `whisper-ru-small`. With `--weights` the probe
+recognises directories named `whisper-ru-small` or `whisper-ru-turbo`.
+For a renamed directory, supply `--set whisper-ru-small` or
+`--set whisper-ru-turbo` explicitly. Unlabelled custom directories
+keep the generic `whisper-ru` behaviour. The probe checks the ID echoed
+in Hello because it affects the decoder's choice of prompt.
+
+The probe sends the original WAV samples to its own test process. It
+does not open an audio endpoint or apply the adapter's speech gate.
+Its vocabulary order also differs from the sorted demo list. A passing
+test verifies the wire even if a word is wrong. Compare the
+[raw and prepared inputs](../../tools/audiolab/tests/README.md#raw-recording-and-adapter-input)
+before drawing conclusions about recognition.
+
+A decoder can produce a spurious phrase on a silence probe. The
+[native integration check](../../adapter-voice/tests/README.md)
 verifies that the adapter never publishes the probe as a command.
 
 ## Writing another child

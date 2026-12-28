@@ -36,6 +36,7 @@ MAGIC = 0x43564253          # the bytes S B V C
 VERSION = 1
 HELLO, REQUEST, REPLY, VOCABULARY, CANCEL, LOG, BYE = 1, 3, 4, 5, 6, 7, 8
 STATUS_OK, STATUS_CANCELLED, STATUS_FAILED = 1, 5, 6
+PROBE_VOCABULARY = ('закрой дверь', 'что вокруг', 'проверка связи')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -147,22 +148,34 @@ def settings():
         return json.load(handle)['deploy']
 
 
+def profile_for(weights, default='whisper-ru'):
+    """Mirror standard weight directory names while keeping custom profiles explicit."""
+    folder = os.path.basename(os.path.normpath(weights)).lower()
+    return folder if folder in ('whisper-ru-small', 'whisper-ru-turbo') else default
+
+
 def paths(args):
     deploy = settings()
     store = deploy.get('weightsStore', os.path.join(ROOT, 'weights'))
+    selected = args.set or 'whisper-ru-small'
+    if args.weights and not args.set:
+        # The child selects recognition settings by model ID. Keep unlabelled
+        # third-party weights on the generic path unless --set is explicit.
+        selected = profile_for(args.weights)
     return {
         'exe': args.child or os.path.join(ROOT, 'child', 'build', 'Release',
                                           'SpeechBrokerWhisperChild.exe'),
         'library': args.library or os.path.join(ROOT, 'child', 'runtime', 'whisper.dll'),
-        'weights': args.weights or os.path.join(store, args.set),
+        'weights': args.weights or os.path.join(store, selected),
+        'model_id': selected,
         'takes': args.takes or os.path.normpath(
             os.path.join(ROOT, '..', 'tools', 'audiolab', 'takes')),
     }
 
 
-def start_child(place, parent_pid=None, model_id='whisper-ru', *, threads=0):
+def start_child(place, parent_pid=None, model_id=None, *, threads=0):
     line = [place['exe'],
-            '--model-id', model_id,
+            '--model-id', model_id or place.get('model_id', 'whisper-ru'),
             '--weights', place['weights'],
             '--library', place['library'],
             '--device', 'cpu',
@@ -277,7 +290,8 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser()
     parser.add_argument('--take', default='fireball-ru')
-    parser.add_argument('--set', default='whisper-ru-small')
+    parser.add_argument('--set', help='Model ID and default weights directory name '
+                                      '(default whisper-ru-small, or inferred from --weights)')
     parser.add_argument('--child')
     parser.add_argument('--library')
     parser.add_argument('--weights')
@@ -295,6 +309,7 @@ def main():
         return 2
 
     print('child   %s' % place['exe'])
+    print('model   %s' % place['model_id'])
     print('weights %s' % place['weights'])
     print('take    %s' % take)
     print()
@@ -304,28 +319,33 @@ def main():
     logs = []
 
     with owned(start_child(place)) as child:
-        conversation(run, child, logs, samples)
+        conversation(run, child, logs, samples, place['model_id'])
     check_endings(run, place, logs)
     return summarize(run, logs)
 
 
-def conversation(run, child, logs, samples):
+def checked_hello(child, logs, expected_model):
+    said = parse_hello(exchange(child, HELLO, logs))
+    if said['protocol'] != VERSION:
+        raise AssertionError('Hello says protocol %d' % said['protocol'])
+    if said['modelId'] != expected_model:
+        raise AssertionError('Hello echoes model id %r, expected %r' %
+                             (said['modelId'], expected_model))
+    if said['maxSamples'] <= 0:
+        raise AssertionError('Hello says maxSamples %d' % said['maxSamples'])
+    return said
+
+
+def conversation(run, child, logs, samples, expected_model):
     def hello():
-        said = parse_hello(exchange(child, HELLO, logs))
-        if said['protocol'] != VERSION:
-            raise AssertionError('Hello says protocol %d' % said['protocol'])
-        if said['modelId'] != 'whisper-ru':
-            raise AssertionError('Hello echoes model id %r' % said['modelId'])
-        if said['maxSamples'] <= 0:
-            raise AssertionError('Hello says maxSamples %d' % said['maxSamples'])
-        hello.said = said
+        said = checked_hello(child, logs, expected_model)
         return '%s, model %s, up to %d samples' % (
             said['backend'], said['modelId'], said['maxSamples'])
 
     run.case('hello', hello)
 
     def vocabulary():
-        words = ['закрой дверь', 'что вокруг', 'проверка связи']
+        words = PROBE_VOCABULARY
         body = struct.pack('<i', len(words)) + b''.join(put_string(w) for w in words)
         exchange(child, None, logs, frame(VOCABULARY, body))
         return '%d phrases sent, no answer is owed' % len(words)
@@ -421,7 +441,7 @@ def check_endings(run, place, logs):
     # Each ending needs a child of its own: the conversation is over afterwards.
     def closed_stdin():
         with owned(start_child(place)) as one:
-            exchange(one, HELLO, logs)
+            checked_hello(one, logs, place['model_id'])
             one.stdin.close()
             code = ended(one, 20)
             if code is None:
@@ -434,7 +454,7 @@ def check_endings(run, place, logs):
 
     def invalid_header(magic, reserved):
         with owned(start_child(place)) as one:
-            exchange(one, HELLO, logs)
+            checked_hello(one, logs, place['model_id'])
             exchange(one, None, logs, struct.pack('<IHHII', magic, VERSION, REQUEST, 0, reserved))
             code = ended(one, 20)
             if code is None:
@@ -453,7 +473,7 @@ def check_endings(run, place, logs):
         line = [sys.executable, '-IB', '-c', 'import sys; sys.stdin.buffer.read()']
         with owned(subprocess.Popen(line, stdin=subprocess.PIPE)) as parent, \
                 owned(start_child(place, parent_pid=parent.pid)) as one:
-            exchange(one, HELLO, logs)
+            checked_hello(one, logs, place['model_id'])
             parent.kill()
             parent.wait(timeout=20)
             code = ended(one, 30)

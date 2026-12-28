@@ -69,6 +69,20 @@ class CompareDecoding(unittest.TestCase):
         self.assertEqual(totals[3]["affirmative"]["added"], 1)
         self.assertEqual(totals[3]["controls"]["negations"], 0)
 
+    def test_exact_opposite_requires_the_other_reference_and_a_complete_answer(self):
+        pairs = bench.NEGATION_PAIRS + bench.CHECK_PAIRS
+        self.assertEqual(len(bench.OPPOSITES), 2 * len(pairs))
+        for positive, negative in pairs:
+            for target, other, kind in ((negative, positive, "negative"), (positive, negative, "affirmative")):
+                with self.subTest(target=target):
+                    stats = bench.Counter()
+                    bench.measure_words(stats, target, other.upper() + "!", kind=kind)
+                    self.assertEqual(stats["opposite"], 1)
+                    for text in (target, "", other + " Потом."):
+                        bench.measure_words(stats, target, text, kind=kind)
+                    bench.measure_words(stats, target, other, kind="dialogue")
+                    self.assertEqual(stats["opposite"], 1)
+
     def test_contrasts_have_balanced_minimal_pairs_and_independent_waveforms(self):
         import numpy as np
         from audiolab.calibrate import words

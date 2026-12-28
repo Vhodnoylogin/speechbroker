@@ -89,6 +89,12 @@ Event OnSomething(string asEventName, string asEmpty, float afNumber, Form akSen
 распознанный текст. Она не восстанавливает пропущенные при распознавании слова,
 не определяет полный смысл фразы и не мешает моду сделать самостоятельную ставку.
 
+Например, если вместо `не рискуй` распознаватель выдаст только `мирискуй`,
+сходство с `рискуй` составит 0,75. Отдельного `не` в таком тексте нет.
+Если среди вариантов есть и `не рискуй`, мост исключит оба совпадения.
+Для действий с серьёзными последствиями запрашивайте подтверждение у игрока.
+Высокая оценка сходства сама по себе не подтверждает намерение.
+
 При подведении итогов мост ещё раз сравнивает отрицания в реплике и во фразе
 из словаря, с которой связана ставка. Если распознаватель изменил отрицание
 или прислал противоречивый вариант, ставка остаётся в истории, но выиграть
@@ -185,6 +191,13 @@ Event OnSomething(string asEventName, string asEmpty, float afNumber, Form akSen
 
 ## Минимальный подписчик
 
+В этом примере мод делает ставку на заклинание только при точном совпадении
+после нормализации. После победы мод просит игрока подтвердить выбор.
+Функции `GetKnownSpellNames`, `ConfirmSpellWithPlayer` и `CastSpellNamed`
+реализует сам подписчик. Покажите игроку действие и цель. Для подтверждения
+подойдёт отдельная кнопка. При отмене или отсутствии ответа заклинание
+не применяется. Для других действий мод может выбрать свои правила.
+
 ```papyrus
 Scriptname MySpellVoice extends Quest
 
@@ -221,7 +234,7 @@ Event OnHeard(string asEventName, string asEmpty, float afId, Form akSender)
         return
     endIf
     float mine = SpeechBroker.GetVocabularyScore(id, NS)
-    if mine < 0.7
+    if mine < 1.0
         return
     endIf
     if SpeechBroker.GetStateStatus(id, "core.target.looked") == 1
@@ -236,7 +249,13 @@ Event OnAward(string asEventName, string asEmpty, float afId, Form akSender)
     if !SpeechBroker.IsWinner(id, NS)
         return
     endIf
-    bool ok = CastSpellNamed(SpeechBroker.GetVocabularyMatch(id, NS))
+    string spellName = SpeechBroker.GetVocabularyMatch(id, NS)
+    bool ok = false
+    if spellName != "" && SpeechBroker.IsFinal(id) && SpeechBroker.GetVocabularyScore(id, NS) >= 1.0
+        if ConfirmSpellWithPlayer(spellName)
+            ok = CastSpellNamed(spellName)
+        endIf
+    endIf
     SpeechBroker.Done(id, NS, ok)
 EndEvent
 ```

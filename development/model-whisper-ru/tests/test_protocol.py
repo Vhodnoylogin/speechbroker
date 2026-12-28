@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 spec = spec_from_file_location("protocol_check", Path(__file__).with_name("protocol-check.py"))
 wire = module_from_spec(spec)
@@ -20,6 +21,50 @@ def peer(prefix=b"", read=True):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_model_id_matches_the_selected_profile(self):
+        small, turbo = "whisper-ru-small", "whisper-ru-turbo"
+        for selected, folder, expected in (
+            (None, None, small),
+            (turbo, None, turbo),
+            (None, "local/whisper-ru-small/", small),
+            (None, "local/whisper-ru-turbo/", turbo),
+            (None, "local/custom", "whisper-ru"),
+            (small, "local/custom", small),
+            (turbo, "local/whisper-ru-small", turbo),
+        ):
+            args = wire.argparse.Namespace(set=selected, weights=folder, takes=None,
+                                           library="whisper.dll", child="child.exe")
+            with self.subTest(selected=selected, folder=folder), \
+                    patch.object(wire, "settings", return_value={"weightsStore": "store"}), \
+                    patch.object(subprocess, "Popen") as launch:
+                place = wire.paths(args)
+                self.assertEqual(place["model_id"], expected)
+                self.assertEqual(Path(place["weights"]), Path(folder or "store/" + expected))
+                wire.start_child(place, parent_pid=123)
+                line = launch.call_args.args[0]
+                self.assertEqual(line[line.index("--model-id") + 1], expected)
+                self.assertEqual(line[line.index("--weights") + 1], place["weights"])
+
+    def test_hello_contract_for_the_selected_model(self):
+        model = "whisper-ru-small"
+
+        def hello(version, limit, echo):
+            return struct.pack("<II", version, limit) + wire.put_string("cpu") + wire.put_string(echo)
+
+        for version, limit, echo, error in (
+            (wire.VERSION, 320000, model, None),
+            (wire.VERSION, 320000, "whisper-ru", "model id"),
+            (wire.VERSION + 1, 320000, model, "protocol"),
+            (wire.VERSION, 0, model, "maxSamples"),
+        ):
+            body = hello(version, limit, echo)
+            with self.subTest(error=error), patch.object(wire, "exchange", return_value=body):
+                if error:
+                    with self.assertRaisesRegex(AssertionError, error):
+                        wire.checked_hello(None, [], model)
+                else:
+                    self.assertEqual(wire.checked_hello(None, [], model)["modelId"], model)
+
     def test_stalled_header_and_body(self):
         packet = wire.frame(wire.HELLO, b"data")
         for length in (0, 5, len(packet) - 1):

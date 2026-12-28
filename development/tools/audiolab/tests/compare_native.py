@@ -12,14 +12,16 @@ LAB = TESTS.parent
 sys.path[:0] = [str(LAB), str(TESTS)]
 from audiolab.voice import Voice
 from check_voice_offline import check
-from compare_decoding import measure_words, signals
+from compare_decoding import contrasts, measure_words, signals
+from dialogue_examples import CHECK_PAIRS, NEGATION_PAIRS
 
 PROBE = LAB.parents[1] / "model-whisper-ru/tests/protocol-check.py"
 spec = spec_from_file_location("whisper_probe", PROBE)
 wire = module_from_spec(spec)
 spec.loader.exec_module(wire)
 
-DEMO = ("закрой дверь", "проверка связи", "что вокруг")
+# SubscriptionRegistry::MergedVocabulary sorts and deduplicates the list.
+DEMO = tuple(sorted(set(wire.PROBE_VOCABULARY)))
 
 
 def aligned(pcm):
@@ -96,14 +98,53 @@ def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, align_onset=T
             request_id = (turn_id - 1) * 2 + serial
             result, ms = exchange_audio(child, logs, samples, turn_id, request_id, serial, serial == 2,
                                         origin_ms=origin)
+            check(ms > 0, f"{name} at sample {shift} reused a reading in an independent sweep")
             yield name, reference, result, ms
 
 
-def corpus_readings(worker, child, logs, limit, validation):
+def input_readings(child, logs, limit):
+    """Separate front padding, the end of the adapter window and their interaction."""
+    import numpy as np
+    from audiolab.files import read_wav
+
+    source = LAB / "takes/inside-word.wav"
+    reference = source.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
+    pcm = read_wav(source)
+    window = aligned(pcm)
+    nonzero = np.flatnonzero(window)
+    check(len(nonzero) and pcm[0] != 0, "Expected an audible start")
+    lead = int(nonzero[0])
+    end = len(window) - lead
+    check(0 < lead and 0 < end < len(pcm) and np.array_equal(window[lead:], pcm[:end]),
+          "The recording no longer isolates padding and the adapter endpoint")
+    inputs = (("raw", pcm), ("lead", np.pad(pcm, (lead, 0))), ("end", pcm[:end]), ("both", window))
+    for index, (kind, wave) in enumerate(inputs, 1):
+        samples = np.ascontiguousarray(wave, dtype="<f4")
+        check(len(samples) <= limit, "Recording outside model limits")
+        text, ms = exchange_audio(child, logs, samples, index, index, 1, True)
+        yield kind, reference, text, ms
+
+
+def vocabulary_frame(hints):
+    body = struct.pack("<i", len(hints)) + b"".join(wire.put_string(word) for word in hints)
+    return wire.frame(wire.VOCABULARY, body)
+
+
+def corpus_readings(worker, child, logs, limit, validation, *, pair_vocabulary=False):
     import numpy as np
 
-    batch = signals(worker, include_pairs=not validation, validation=validation)
+    if pair_vocabulary:
+        pairs = CHECK_PAIRS if validation else NEGATION_PAIRS
+        batch = contrasts(worker, pairs, ())
+    else:
+        batch = signals(worker, include_pairs=not validation, validation=validation)
     for index, (kind, pcm, reference) in enumerate(batch, 1):
+        if pair_vocabulary and kind == "affirmative":
+            # Both recordings get exactly the same sorted pair. The prompt
+            # offers both choices and never identifies the answer.
+            pair = pairs[(index - 1) // 2]
+            hints = sorted(text.lower().rstrip(".!?") for text in pair)
+            wire.exchange(child, None, logs, vocabulary_frame(hints))
         if kind in ("cut", "silence"):
             continue  # These are refusal checks on the worker or adapter, not on a decoder.
         if kind == "dialogue":
@@ -163,24 +204,27 @@ def queued_readings(child, logs, limit, vocabulary):
         yield "final", other if name == "word" else reference, after, b["latencyMs"]
 
 
-def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=False):
+def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=False,
+        inputs=False, pair_vocabulary=False):
     logs = []
-    hello = wire.parse_hello(wire.exchange(child, wire.HELLO, logs))
-    check(hello["modelId"] == model_id and hello["protocol"] == wire.VERSION, "Unexpected child")
-    body = struct.pack("<i", len(hints)) + b"".join(wire.put_string(word) for word in hints)
-    wire.exchange(child, None, logs, wire.frame(wire.VOCABULARY, body))
+    hello = wire.checked_hello(child, logs, model_id)
+    if not pair_vocabulary:
+        wire.exchange(child, None, logs, vocabulary_frame(hints))
     totals = defaultdict(Counter)
     limit = hello["maxSamples"]
     if phases:
-        readings = phase_readings(child, logs, limit, phases, align_onset=bool(hints))
+        align_onset = model_id == "whisper-ru-small" and bool(hints)
+        readings = phase_readings(child, logs, limit, phases, align_onset=align_onset)
     elif queued:
-        readings = queued_readings(child, logs, limit, wire.frame(wire.VOCABULARY, body))
+        readings = queued_readings(child, logs, limit, vocabulary_frame(hints))
+    elif inputs:
+        readings = input_readings(child, logs, limit)
     else:
-        readings = corpus_readings(worker, child, logs, limit, validation)
+        readings = corpus_readings(worker, child, logs, limit, validation, pair_vocabulary=pair_vocabulary)
     for index, (kind, reference, result, ms) in enumerate(readings):
         row = totals[kind]
         before = row["negations"] + row["shifted"]
-        edits = measure_words(row, reference, result)
+        edits = measure_words(row, reference, result, kind=kind)
         row["latency"] += ms
         if phases or queued:
             marker_changed = row["negations"] + row["shifted"] != before
@@ -201,32 +245,53 @@ def main():
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=LAB / "audio.json")
-    parser.add_argument("--without-vocabulary", action="store_true")
+    parser.add_argument("--set", choices=("whisper-ru-small", "whisper-ru-turbo"),
+                        help="Model ID for a renamed weights folder (default Small)")
+    vocabulary = parser.add_mutually_exclusive_group()
+    vocabulary.add_argument("--without-vocabulary", action="store_true")
+    vocabulary.add_argument("--pair-vocabulary", action="store_true",
+                            help="Measure just the command pairs using both sides as the shared vocabulary")
+    vocabulary.add_argument("--probe-order", action="store_true",
+                            help="Use the protocol probe's order instead of the sorted demo phrases")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--validation", action="store_true",
                        help="Use only the separate 24 pairs and 12 controls")
+    group.add_argument("--capture-inputs", action="store_true",
+                       help="Compare the original human recording with each adapter boundary in isolation")
     group.add_argument("--capture-phases", nargs="?", const="sampled", choices=("sampled", "all"),
                        help="Check interim and final reads at 26 offsets or all 320 sample positions")
     group.add_argument("--queued-finals", action="store_true",
                        help="Check paired requests already in the native pipe")
     args = parser.parse_args()
+    if args.pair_vocabulary and (args.capture_phases or args.capture_inputs or args.queued_finals):
+        parser.error("--pair-vocabulary requires the main or validation pairs")
     os.environ["HF_HUB_OFFLINE"] = "1"
     offsets = {"sampled": SAMPLED_OFFSETS, "all": range(320)}.get(args.capture_phases, ())
     # Piper is only needed when building the synthetic corpus.
-    worker = None if offsets or args.queued_finals else Voice(args.config.resolve())
+    worker = None if offsets or args.queued_finals or args.capture_inputs else Voice(args.config.resolve())
+    hints = wire.PROBE_VOCABULARY if args.probe_order else DEMO
+    if args.without_vocabulary:
+        hints = ()
     files = dict(exe=args.child.resolve(strict=True), library=args.library.resolve(strict=True),
                  weights=args.weights.resolve(strict=True))
-    model_id = "whisper-ru-small"
+    model_id = args.set or wire.profile_for(args.weights, default="whisper-ru-small")
+    prompt = "none" if not hints else "probe" if args.probe_order else "demo"
+    if args.pair_vocabulary:
+        prompt = "pair"
+    print(f"{model_id}, vocabulary={prompt}", flush=True)
     with wire.owned(wire.start_child(files, model_id=model_id, threads=4)) as child:
-        totals = run(worker, child, model_id, () if args.without_vocabulary else DEMO,
-                     validation=args.validation, phases=offsets, queued=args.queued_finals)
+        totals = run(worker, child, model_id, hints, validation=args.validation, phases=offsets,
+                     queued=args.queued_finals, inputs=args.capture_inputs, pair_vocabulary=args.pair_vocabulary)
     totals["combined"] = sum(totals.values(), Counter())
     for name, row in totals.items():
+        pair = f", {row['opposite']} exact opposite" if name in ("affirmative", "negative") else ""
+        if row["wordless"]:
+            pair += f", {row['wordless']} without words"
         print(f"{name}: {row['exact']}/{row['total']} exact, {row['finals']} nonempty, "
               f"{row['errors']}/{row['words']} word edits, {row['negations']} marker differences, "
               f"{row['shifted']} with shifted positions, "
               f"{row['lost']} missing and {row['added']} extra markers in nonempty answers, "
-              f"mean {row['latency'] / row['total']:.0f} ms")
+              f"mean {row['latency'] / row['total']:.0f} ms{pair}")
 
     if offsets or args.queued_finals:
         row = totals["combined"]

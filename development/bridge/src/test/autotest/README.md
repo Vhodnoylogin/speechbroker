@@ -364,6 +364,47 @@ with code 0. Both tickets closed, restoration reported no errors and
 the original saves matched. VR used a virtual driver. No physical audio
 device was tested.
 
+### Interrupted VR start on 2026-12-28 (UTC)
+
+The first VR attempt for the sample-21 fixture stopped in
+`gameplay-new-game-initial-world`, before the scheduled speech. This
+run produced no recognition records. Skyrim VR exited with code 1.
+DevBench disconnected with Windows error 10054. CrashLogger recorded
+an execute access violation about 34 seconds after process start.
+The stack scan included `SkyrimVR.exe+11138AD`, `PathingDoor`,
+`BSPrecomputedNavmeshInfoSearch` and Realm of Lorkhan navmesh
+`06020109`. The scan does not establish a cause. The process identifier
+and time of the crash matched the owned game. The runner restored the
+installation without errors, confirmed unchanged saves and closed the
+ticket. A new ticket used the same scenario, executor and all 38 staged
+input hashes.
+
+### Sub-millisecond onset regression on 2026-12-28 (UTC)
+
+Build `f36f6a2` repeated the four-turn check at two sample positions
+that lost “не” on the previous child in isolated CPU tests. Only the
+position of the human recording changed. Each 16 kHz input still
+contained 1,334,274 samples. The three DLLs and child were identical
+between games. SHA-256 prefixes were `c057080c6505` (bridge),
+`510b9a73cd7a` (voice adapter), `38f7f3f20f64` (model shim) and
+`3721c8046d7f` (child). Times below are milliseconds.
+
+| Game and scene | Sample in block | WAV SHA-256 prefix | Papyrus | Door | Recorded | Synthesized | Radio |
+|---|---:|---|---:|---:|---:|---:|---:|
+| SE 1.7.104.0, QASmoke | 10 | `555f7fecfcaa` | 93 | 2345 | 2570 | 2485 | 2611 |
+| VR 1.4.15.0, RealmLorkhan | 21 | `1ec88a3c1451` | 31 | 2571 | 2743 | 2905 | 2846 |
+
+The successful SE run and VR retry used Autotest 0.6.0a7, DevBench
+1.43.0 and 38 pinned inputs. Each ticket allowed one attempt and a
+5,400 s wait. Each successful run delivered four final records in eight
+lossless passes. Both prohibitions retained “не” and
+received zero vocabulary scores, no bids and no awards. The recorded
+verb was still “хвапать” instead of “хлопай”. The other three texts
+matched. The door and radio commands reached `DemoGreedy` and
+`DemoShared`, respectively. Both games exited with code 0. The queue
+closed both tickets, restoration reported no errors and original saves
+were unchanged. VR used a virtual driver. Audio came from WAV files.
+
 ## Source
 
 Adapted from Skyrim Autotest at `d0bdb4f0210ca54bff7ce8a16d033f6e70bc9fea`.

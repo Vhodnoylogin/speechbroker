@@ -24,6 +24,42 @@ class NativeComparison(unittest.TestCase):
         np.testing.assert_array_equal(bench.aligned(pcm), x[46:110].reshape(-1))
         np.testing.assert_array_equal(bench.aligned(pcm[:5 * 320]), pcm[:5 * 320])
 
+    def test_input_comparison_separates_edges_and_preserves_the_audio(self):
+        import numpy as np
+        from audiolab.files import read_wav
+
+        self.assertEqual(bench.DEMO, ("закрой дверь", "проверка связи", "что вокруг"))
+        self.assertNotEqual(bench.DEMO, bench.wire.PROBE_VOCABULARY)
+        pcm = read_wav(bench.LAB / "takes/inside-word.wav")
+        with patch.object(bench, "exchange_audio", return_value=("Дверьми не хлопай.", 1)) as submit:
+            frames = list(bench.input_readings(None, [], 320000))
+        self.assertEqual([row[0] for row in frames], ["raw", "lead", "end", "both"])
+        for i, call in enumerate(submit.call_args_list, 1):
+            self.assertEqual(call.args[3:], (i, i, 1, True))
+        raw, lead, end, both = [call.args[2] for call in submit.call_args_list]
+        np.testing.assert_array_equal(raw, pcm)
+        np.testing.assert_array_equal(lead, np.pad(raw, (5120, 0)))
+        np.testing.assert_array_equal(end, raw[:26560])
+        np.testing.assert_array_equal(both, lead[:31680])
+        with patch.object(bench, "aligned", return_value=pcm):
+            with self.assertRaisesRegex(RuntimeError, "no longer isolates"):
+                list(bench.input_readings(None, [], 320000))
+
+    def test_only_russian_small_with_hints_offsets_the_fragment_clock(self):
+        for folder, hints, shifted in (
+            ("whisper-ru-small", bench.DEMO, True),
+            ("whisper-ru-turbo", bench.DEMO, False),
+            ("whisper-ru-small", (), False),
+        ):
+            model = bench.wire.profile_for(Path("local") / folder, default="whisper-ru-small")
+            self.assertEqual(model, folder)
+            with self.subTest(model=model, hints=hints), patch.object(bench.wire, "exchange"), \
+                 patch.object(bench.wire, "checked_hello", return_value={"maxSamples": 320000}), \
+                 patch.object(bench, "phase_readings", return_value=()) as readings, \
+                 patch.object(bench.wire, "ended", return_value=0):
+                bench.run(None, None, model, hints, phases=(10,))
+                self.assertEqual(readings.call_args.kwargs["align_onset"], shifted)
+
     def test_nonempty_and_refused_are_distinct(self):
         stats = Counter()
         for text in ("Не уходи.", "Уходи.", "", "Нет, уходи."):
@@ -31,10 +67,43 @@ class NativeComparison(unittest.TestCase):
         self.assertEqual((stats["finals"], stats["exact"], stats["total"]), (3, 1, 4))
         self.assertEqual((stats["negations"], stats["lost"], stats["added"]), (3, 2, 1))
 
+    def test_punctuation_is_neither_a_command_nor_a_reversal(self):
+        stats = Counter()
+        for text in (".", " … ", ""):
+            self.assertEqual(bench.measure_words(stats, "Он мне не доверяет.", text, kind="negative"), 4)
+        self.assertEqual((stats["wordless"], stats["total"], stats["finals"]), (2, 3, 0))
+        self.assertEqual((stats["lost"], stats["opposite"], stats["errors"]), (0, 0, 12))
+        self.assertEqual(stats["negations"], 3)
+
     def test_marker_position_is_checked_independently_of_marker_count(self):
         stats = Counter()
         bench.measure_words(stats, "Не закрывай дверь.", "Закрывай не дверь!")
         self.assertEqual((stats["lost"], stats["added"], stats["negations"], stats["shifted"]), (0, 0, 0, 1))
+
+    def test_both_sides_use_the_same_pair_vocabulary(self):
+        import numpy as np
+        from unittest.mock import Mock
+
+        worker = Mock()
+        worker.render.return_value = np.full(3200, .2, dtype=np.float32)
+        for validation, pairs in ((False, bench.NEGATION_PAIRS), (True, bench.CHECK_PAIRS)):
+            sent = []
+
+            def publish(_child, _kind, _logs, packet):
+                sent.append(packet)
+
+            def recognize(_child, _logs, _samples, turn, request, serial, final):
+                self.assertEqual((request, serial, final), (turn, 1, True))
+                self.assertEqual(len(sent), (turn + 1) // 2)
+                return "ok", 1
+
+            with patch.object(bench.wire, "exchange", side_effect=publish), \
+                 patch.object(bench, "exchange_audio", side_effect=recognize):
+                batch = list(bench.corpus_readings(worker, None, [], 320000, validation,
+                                                   pair_vocabulary=True))
+            self.assertEqual([ref for _, ref, _, _ in batch], [text for pair in pairs for text in pair])
+            self.assertEqual(sent, [bench.vocabulary_frame(sorted(x.lower().rstrip(".!?") for x in pair))
+                                    for pair in pairs])
 
     def test_validation_is_separate_and_balanced(self):
         import numpy as np
@@ -98,6 +167,9 @@ class NativeComparison(unittest.TestCase):
                     count = sum(1 for _ in bench.phase_readings(None, [], 320000, range(320)))
                     self.assertEqual((count, len(ids)), (640, 640))
                     unaligned = list(bench.phase_readings(None, [], 320000, [10], align_onset=False))
+                with patch.object(bench, "exchange_audio", return_value=("Дверьми не хлопай.", 0)):
+                    with self.assertRaisesRegex(RuntimeError, "reused a reading"):
+                        list(bench.phase_readings(None, [], 320000, [10]))
                 self.assertEqual(len(unaligned), 2)
                 self.assertEqual(ids[639], (320, 640, 2, True, 10))
                 self.assertEqual([ids[i * 2][-1] for i in (0, 7, 8, 10, 21, 64, 159, 160)],

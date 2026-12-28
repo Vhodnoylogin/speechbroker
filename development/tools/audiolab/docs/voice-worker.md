@@ -143,8 +143,17 @@ and do not measure recognition accuracy on a player's microphone.
 Use [compare_decoding.py](../tests/compare_decoding.py) for recognition
 quality on recorded speech and 20 synthesized lines of Russian dialogue.
 The default measures one configuration. `--compare-beams` adds two
-alternative search widths on the same audio. [Test notes](../tests/README.md#decoding-comparison)
-explain the counts and their limits.
+alternative search widths on the same audio. Use `--negation-pairs`
+to compare 32 affirmative and negative pairs, or `--validation` for a
+separate set. [Test notes](../tests/README.md#decoding-comparison)
+explain lost, inserted and displaced markers and direct reversals.
+
+For the full client path, add `--negation` to the `check_dialogue.py`
+command above. It sends a human and a synthesized prohibition, checks
+the position of “не” and varies silence around the recording. Use
+`--negation all` for all 36 variations. Add `--loopback` to verify a
+simulated spoken prohibition and its interrupted version. The test
+agent requests clarification and never issues an in-game command.
 
 Use `--long` with `check_dialogue.py` to synthesize the same 20 phrases
 as one WAV. The check runs outside the timed dialogue. It verifies the
@@ -170,7 +179,7 @@ turn. The simulated playback acknowledges delivery only.
 
 In `check_voice_offline.py`, `--loopback` substitutes an in-memory audio driver.
 It sends real Piper output through simulated stereo playback and mono capture at
-11.025, 44.1 and 48 kHz, then checks the transcript and timing. Run while the shared
+11.025, 16, 44.1 and 48 kHz, then checks the transcript and timing. Run while the shared
 audio reservation is free. Add `--lease-probe <path-to-voice-capture-control.exe>`
 to check mutual exclusion in both directions. The native test process
 holds its reservation during competing worker requests, then the worker

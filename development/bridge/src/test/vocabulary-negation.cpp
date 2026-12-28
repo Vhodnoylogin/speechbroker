@@ -76,6 +76,17 @@ int main()
 	check("Дверьми НЕ хлопай!", "Дверьми не хлопай", 1.0f, 1.0f);
 	check("Дверьми хлопай!", "", 0.0f, 0.0f);
 
+	// Decoder outputs with a fused marker. Seeing a conflicting alternative
+	// must withhold even a close positive match. Never add a guessed word.
+	registry.SetVocabulary(ns, { "Дверьми хлопай", "Дверьми не хлопай" });
+	for (const auto* text : { "Дверь мини-хлопой.", "Двери мини-хлопой.", "Двери мини-хлопай.",
+			 "дверьмени, хлопай" }) {
+		check(text, "", 0.0f, 0.0f, { { "Дверьми не хлопай.", 0.2f } });
+	}
+	check("Дверьми не хвапать", "Дверьми не хлопай", 0.77f, 0.78f);
+	registry.SetVocabulary(ns, { "Рискуй", "Не рискуй" });
+	check("Мирискуй.", "", 0.0f, 0.0f, { { "Не рискуй.", 0.2f } });
+
 	// Keep the pre-existing folding of punctuation outside Russian negations.
 	registry.SetVocabulary(ns, { "don't re-enter" });
 	check("Dont reenter", "don't re-enter", 1.0f, 1.0f);
@@ -125,6 +136,11 @@ int main()
 	revise("Закрывай дверь", "Закрывай дверь.", false, { { "Не закрывай дверь.", 0.45f } });
 	revise("Не закрывай дверь", "НЕ закрывай двер.", true);
 	revise("Закрывай дверь", "Закрывай двер.", true, { { "Закрывай дверь.", 0.65f } });
+	// A later reading can still lack a standalone marker while one
+	// alternative corrects it. Withdraw the bid made on the first text.
+	registry.SetVocabulary(ns, { "Пока иди за мной", "Пока не иди за мной" });
+	revise("Пока иди за мной", "ПОКО НИДИ ЗА МНОЙ", false, { { "Пока не иди за мной.", 0.2f } });
+	registry.SetVocabulary(ns, { "Закрывай дверь", "Не закрывай дверь" });
 
 	SpeechBroker::Utterance item;
 	item.text = "Закрывай дверь";

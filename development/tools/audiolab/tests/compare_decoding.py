@@ -60,14 +60,29 @@ def decode(worker, width, key, pcm):
         settings["beamSize"] = original
 
 
-def measure_words(stats, reference, text):
+# Only the two declared members of a minimal pair define an exact reversal.
+# Losing a marker and also getting the verb wrong is a different failure.
+OPPOSITES = {a: b for pair in NEGATION_PAIRS + CHECK_PAIRS for a, b in (pair, pair[::-1])}
+
+
+def measure_words(stats, reference, text, *, kind=None):
     """Count edits on every example and marker losses only in nonempty transcripts."""
+    from audiolab.calibrate import words
+
+    # A decoder can reply with just a full stop. Keep the deletion cost,
+    # but do not classify this as a spoken command with a missing marker.
+    tokens = words(text)
+    if text and not tokens:
+        stats["wordless"] += 1
+        text = ""
     errors = measure(stats, reference, text)
     before, after = marker_positions(reference), marker_positions(text)
     expected, heard = [w for _, w in before], [w for _, w in after]
     stats["negations"] += int(expected != heard)
     stats["shifted"] += int(expected == heard and before != after)
     if text:
+        if kind in ("affirmative", "negative") and reference in OPPOSITES:
+            stats["opposite"] += int(tokens == words(OPPOSITES[reference]))
         stats["lost"] += sum((Counter(expected) - Counter(heard)).values())
         stats["added"] += sum((Counter(heard) - Counter(expected)).values())
     return errors
@@ -93,7 +108,7 @@ def compare(worker, widths, *, include_pairs=False, validation=False):
                 continue
             check(status in ("final", "incomplete", "no_speech"), f"Recognition failed with {status}")
             timings[width].append(elapsed)
-            errors[width] = measure_words(stats, reference, text)
+            errors[width] = measure_words(stats, reference, text, kind=kind)
         if kind in controls:
             continue
         for width in widths[1:]:
@@ -133,6 +148,10 @@ def main():
                 continue
             row = counts[name]
             change = (f", {row['better']} better, {row['worse']} worse" if width != baseline else "")
+            if row["wordless"]:
+                change += f", {row['wordless']} without words"
+            if name in ("affirmative", "negative"):
+                change += f", {row['opposite']} exact opposite"
             print(f"  {name} {row['exact']}/{row['total']} exact, {row['finals']} finals, "
                   f"{row['errors']}/{row['words']} edits, {row['negations']} negation differences, "
                   f"{row['shifted']} with shifted positions, "
