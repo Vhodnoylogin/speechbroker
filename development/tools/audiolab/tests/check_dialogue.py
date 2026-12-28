@@ -194,6 +194,36 @@ def negated_turns(worker, voice, folder):
         print(f"Negation preserved in {label} dialogue, {duration} ms, word edits={edits}")
 
 
+def negated_edges(worker, folder):
+    """Move a short recorded command across two seconds with silence alone."""
+    source = LAB / "takes/inside-word.wav"
+    reference = source.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
+    with wave.open(str(source), "rb") as wav:
+        check(wav.getparams()[:3] == (1, 2, 16000), "Expected mono PCM16 at 16 kHz")
+        count = wav.getnframes()
+        pcm = wav.readframes(count)
+        check(0 < count < 32000 and len(pcm) == 2 * count, "Expected a complete short recording")
+    additions = ((0, 32000 - count), (0, 32001 - count), (0, 16 * 1600),
+                 (16 * 800, 0), (16 * 800, 16 * 1600))
+    errors = 0
+    for index, (lead, tail) in enumerate(additions):
+        target = folder / f"edge-{index}.wav"
+        with wave.open(str(target), "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(bytes(2 * lead) + pcm + bytes(2 * tail))
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        answer = worker.transcribe(target)
+        duration = (lead + count + tail + 15) // 16
+        check(answer["audioMs"] == duration and hashlib.sha256(target.read_bytes()).hexdigest() == digest,
+              "Padded recording changed in transit")
+        check(0 <= answer["startMs"] < answer["endMs"] <= duration
+              and answer["startMs"] < (lead + count + 15) // 16 and answer["endMs"] > lead // 16,
+              "Missing offset or invalid timing on a padded recording")
+        errors += negation_edits(reference, answer["text"])
+        target.unlink()
+    print(f"Negation preserved with {len(additions)} silent boundaries, word edits={errors}")
+
+
 def continuous_speech(worker, voice, target):
     """Send the short test phrases as one WAV across the 30-second ASR window."""
     from audiolab.calibrate import wer, words
@@ -335,7 +365,7 @@ def main():
     parser.add_argument("--measure", action="store_true", help="Also time seven local WAVs via the warm client")
     parser.add_argument("--loopback", action="store_true", help="Also exercise simulated endpoints over v1")
     parser.add_argument("--long", action="store_true", help="Also check one continuous WAV over 30 seconds")
-    parser.add_argument("--negation", action="store_true", help="Check two isolated negative WAV turns")
+    parser.add_argument("--negation", action="store_true", help="Check two negative WAV turns and silent edges")
     args = parser.parse_args()
     common = args.autotest.resolve() / "development/common/src"
     sys.path[:0] = [str(common / "main"), str(common / "test/tests"), str(LAB), str(LAB / "tests")]
@@ -408,6 +438,7 @@ def main():
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
         if args.negation:
             negated_turns(worker, args.voice, Path(folder))
+            negated_edges(worker, Path(folder))
         if args.long:
             continuous_speech(worker, args.voice, Path(folder) / "длинная.wav")
     if args.loopback:

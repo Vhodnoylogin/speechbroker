@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -458,6 +459,52 @@ class Audio(unittest.TestCase):
             result = self.call("transcribe", wav=str(self.wav))["result"]
         self.assertEqual((result["text"], result["endMs"]), ("Нет.", 650))
         self.assertIs(judge.call_args.args[0], message)
+
+    def test_silent_edges_are_excluded_only_from_a_soft_short_small_decode(self):
+        # The beginning includes a quiet sound above the dither floor.
+        # Keep this sound, the middle pause and the complete last syllable.
+        utterance = np.zeros(28672, dtype="float32")
+        utterance[:300] = 3 / 32768
+        utterance[-12000:] = .05
+        utterance[-1] = 7 / 32768
+        for left, right in ((0, 3328), (0, 3329), (12800, 25600), (12799, 25601)):
+            with self.subTest(left=left, right=right):
+                pcm = np.pad(utterance, (left, right), constant_values=2 / 32768)
+                clip, start = voice._short_command(pcm)
+                self.assertTrue(np.shares_memory(clip, pcm))
+                self.assertEqual(start, left // 16)
+                self.assertEqual(len(clip), len(utterance) + left % 16 + right % 16)
+                pos = left % 16
+                np.testing.assert_array_equal(clip[pos:pos + len(utterance)], utterance)
+        strong = utterance.copy()
+        strong[320:640] = .025
+        long = np.concatenate((utterance, utterance))
+        for sample in (utterance, np.pad(strong, 16000), np.pad(long, 12800),
+                       np.zeros(48000, dtype="float32")):
+            clip, start = voice._short_command(sample)
+            self.assertIs(clip, sample)
+            self.assertEqual(start, 0)
+
+    def test_decoder_lead_is_counted_once_and_the_tail_check_sees_full_audio(self):
+        core = np.zeros(24000, dtype="float32")
+        core[:160] = 10 / 32768
+        core[8000:] = .05
+        pcm = np.pad(core, (12800, 25600))
+        for model, start in (("whisper-small", 800), ("whisper-turbo", 0)):
+            self.provider.model = model
+            word = Fragment(125, 740, "Не надо.", score=.9, ends_sentence=True)
+            self.provider.recognizer.recognize.return_value = ModelAnswer("m", 10, [word])
+            with patch.object(voice, "cut_at_end", return_value=False) as cut:
+                out = self.provider.recognize("test", pcm, 760, time.monotonic() + 10)
+            self.assertEqual((out["startMs"], out["endMs"], out["audioMs"]),
+                             (760 + start + 125, 760 + start + 740, 4660))
+            self.assertEqual(out["text"], "Не надо.")
+            self.assertEqual((word.start_ms, word.end_ms), (125, 740))
+            actual, rate = self.provider.recognizer.recognize.call_args.args
+            self.assertEqual(rate, 16000)
+            np.testing.assert_array_equal(actual, core if start else pcm)
+            self.assertIs(cut.call_args.args[0], pcm)
+            self.assertEqual(cut.call_args.args[1], out["audioMs"] - out["endMs"])
 
     def test_short_small_recordings_keep_the_onset_without_changing_other_decodes(self):
         from audiolab.engine.models import WhisperAdapter

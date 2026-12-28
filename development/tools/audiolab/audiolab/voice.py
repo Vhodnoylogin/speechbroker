@@ -159,6 +159,29 @@ def _quiet_tail(pcm):
     return len(pcm)
 
 
+def _short_command(pcm):
+    """Keep the full soft onset of a short command despite outer digital silence."""
+    import numpy as np
+    from .voice_io import BLOCK_MS, SILENT_LEAD_MS
+
+    # Whisper Small can discard a soft lead if a padded recording exceeds
+    # its short VAD window. Strip only whole milliseconds below the same
+    # dither floor as the end check. Never crop at a speech threshold.
+    step = RATE // 1000
+    left = _quiet_tail(pcm[::-1]) // step
+    right = _quiet_tail(pcm) // step
+    count = len(pcm) - (left + right) * step
+    if left + right < BLOCK_MS or not SILENT_LEAD_MS * step <= count <= 2 * RATE:
+        return pcm, 0
+    signal = pcm[left * step:len(pcm) - right * step]
+    # A strong early syllable already survives VAD. Keep the familiar
+    # context for these recordings, especially synthesized commands.
+    lead = signal[:SILENT_LEAD_MS * step].reshape(-1, BLOCK_MS * step)
+    if np.max(np.mean(lead * lead, axis=1)) >= (120 / 32768) ** 2:
+        return pcm, 0
+    return signal, left
+
+
 def cut_at_end(pcm, after_ms):
     """Check the signal at the edge even if the decoder skipped a new word."""
     import numpy as np
@@ -190,7 +213,7 @@ def cut_at_end(pcm, after_ms):
     return float(rms[-4:].min()) >= max(120, 2 * floor)
 
 
-def transcript(key, answer, pcm, offset=0):
+def transcript(key, answer, pcm, offset=0, *, decoder_lead=0):
     """Report model estimates in the original input time base, including pre-roll."""
     import numpy as np
     from .engine.judge import CompletenessJudge
@@ -201,6 +224,7 @@ def transcript(key, answer, pcm, offset=0):
     duration = offset + (len(pcm) * 1000 + RATE - 1) // RATE
     segments = []
     spoken = None
+    origin = offset + decoder_lead
     for fragment in answer.fragments:
         if not isinstance(fragment.text, str):
             raise VoiceError("model_error", "Invalid recognition text")
@@ -215,8 +239,8 @@ def transcript(key, answer, pcm, offset=0):
                 or not all(type(value) in (int, float) and 0 <= value <= 1
                            for value in (fragment.score, fragment.no_speech_prob))):
             raise VoiceError("model_error", "Invalid recognition segment")
-        start = max(offset + fragment.start_ms, segments[-1]["endMs"] if segments else offset)
-        end = min(duration, offset + fragment.end_ms)
+        start = max(origin + fragment.start_ms, segments[-1]["endMs"] if segments else origin)
+        end = min(duration, origin + fragment.end_ms)
         if start >= end:
             raise VoiceError("incomplete", "Unreliable ASR timing")
         segments.append({"startMs": start, "endMs": end, "text": text,
@@ -373,8 +397,9 @@ class Voice:
             raise VoiceError("no_speech", "No signal")
         self.load_asr()
         check_time(deadline)
-        answer = self.recognizer.recognize(pcm, RATE)
-        return transcript(key, answer, pcm, offset)
+        signal, lead = _short_command(pcm) if self.model == "whisper-small" else (pcm, 0)
+        answer = self.recognizer.recognize(signal, RATE)
+        return transcript(key, answer, pcm, offset, decoder_lead=lead)
 
     def perform(self, key, op, args, deadline):
         require(op in OPERATIONS and set(args) == OPERATIONS[op])

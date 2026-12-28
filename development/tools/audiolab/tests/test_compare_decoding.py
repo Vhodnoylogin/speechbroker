@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare_decoding as bench
-from check_dialogue import continuous_speech, negation_edits
+from check_dialogue import continuous_speech, negated_edges, negation_edits
 from dialogue_examples import DIALOGUE
 
 
@@ -98,6 +98,42 @@ class NegatedTurns(unittest.TestCase):
                      "Нет, закрывай дверь.", "Не закрывай не дверь.", "Не.", "Не трогай рычаг."):
             with self.subTest(text=text), self.assertRaises(RuntimeError):
                 negation_edits(reference, text)
+
+    def test_silent_edges_keep_the_same_samples_and_check_every_answer(self):
+        import tempfile
+        import wave
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            takes = root / "takes"
+            takes.mkdir()
+            phrase = "Дверьми не хлопай"
+            (takes / "inside-word.txt").write_text(phrase, encoding="utf-8")
+            samples = b"\x10\x00" * 28672
+            with wave.open(str(takes / "inside-word.wav"), "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                wav.writeframes(samples)
+            sizes = []
+
+            def recognize(path):
+                with wave.open(str(path), "rb") as wav:
+                    raw = wav.readframes(wav.getnframes())
+                    count = wav.getnframes()
+                self.assertEqual(raw.count(samples), 1)
+                self.assertFalse(any(raw.replace(samples, b"")))
+                sizes.append(count)
+                start = raw.index(samples) // 32
+                return dict(audioMs=(count + 15) // 16, startMs=start, endMs=start + 1200, text=phrase)
+
+            worker = Mock()
+            worker.transcribe.side_effect = recognize
+            with patch("check_dialogue.LAB", root), patch("sys.stdout", new_callable=io.StringIO):
+                negated_edges(worker, root)
+                self.assertEqual(sizes, [32000, 32001, 54272, 41472, 67072])
+                self.assertFalse(list(root.glob("*.wav")))
+                worker.transcribe.side_effect = None
+                worker.transcribe.return_value = dict(audioMs=2000, startMs=0, endMs=1200, text="Дверьми хлопай")
+                with self.assertRaisesRegex(RuntimeError, "negation"):
+                    negated_edges(worker, root)
 
 
 class ContinuousSpeech(unittest.TestCase):

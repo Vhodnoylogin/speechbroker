@@ -269,12 +269,16 @@ This gives a quiet word such as “не” room before a louder verb. If the
 extra lead is entirely digital silence, capture keeps only 300 ms before
 the trigger. Reads follow cumulative sample positions to avoid drift.
 
-For audio up to two seconds long the worker asks Whisper Small to keep up
-to 800 ms of the original sound on either side of detected speech. This
-protects the start of short recordings when the detector fires late.
-Turbo and longer recordings use the decoder's usual padding. Neither
-step guarantees that the model will recognize a quiet word. The worker
-does not insert or remove negations from the transcript.
+For short commands Whisper Small keeps up to 800 ms of the input on
+either side of detected speech. A long wait outside a quiet opening can
+push an otherwise short command past the decoder's two-second threshold.
+For this case the worker excludes outer silence from decoding, in whole
+milliseconds. It changes no interior samples. Timing, the end-of-speech
+check and the reported duration still refer to the full recording.
+
+Turbo and commands longer than two seconds use the decoder's usual
+padding. Speech recognition can still miss a quiet word or introduce a
+negation. The worker never inserts or removes words to correct a guess.
 
 Segment scores,
 `completeness` and nullable `terminalFall` are estimates. A recording can

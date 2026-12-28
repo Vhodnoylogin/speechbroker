@@ -299,7 +299,7 @@ speech at 512 ms. With the default 400 ms of padding it dropped the first
 112 ms. In the CPU Small test the resulting transcript was “Две ремни
 хвапой”. Keeping the original start recovered “Дверьми не хвапай” with
 one verb error. Turbo produced “Дверьми не хлопай” with its defaults.
-The Small change is limited to inputs of at most two seconds. Raising
+The longer padding applies to at most two seconds of input. Raising
 the padding for longer recordings broke a correct repeat request, and
 applying it to Turbo introduced a false “не” in a quiet recording.
 
@@ -315,6 +315,26 @@ digest, duration, boundaries and exact positions of “не” and “нет”.
 It reports up to one other word substitution separately. Each turn
 should produce one text request for clarification and no game action.
 The test provides this response explicitly.
+
+The worker also runs five WAV variants of `inside-word.wav` through
+the same client. Two variants end at exactly 32,000 and 32,001 samples.
+The remaining three add 800 ms of silence before speech, 1,600 ms after
+speech or both. Small dropped “не” even with just the first of these
+tails. The 800 ms VAD padding alone could not remove its sensitivity
+to silent edges. Turbo passed all five without changes.
+
+For Small, count silence at the edges down to two PCM16 steps. If the
+edges cover at least 20 ms in total and the rest lasts 300–2,000 ms,
+inspect its first 300 ms. When every 20 ms block in that lead is below
+120 RMS on the PCM16 scale, decode the remaining signal. Strong opening
+syllables keep their existing context. Cutting all external quiet time
+unconditionally increased errors on other short commands. The endpoint
+detector, pitch and end check continue to use the original samples.
+
+In the five variants Small kept “не” at the correct word index while
+still mishearing the verb. Turbo had no word errors. Silence before a
+command moves the reported segment times with it, without increasing
+`audioMs` a second time.
 
 After the change the six-thread CPU Small worker retained both markers
 in this dialogue check with one other word error per turn. On 2026-12-28
