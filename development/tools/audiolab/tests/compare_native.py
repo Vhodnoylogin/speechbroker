@@ -56,7 +56,13 @@ def exchange_audio(child, logs, samples, turn_id, request_id, serial, final):
     return read_result(reply, request_id, serial), reply["latencyMs"]
 
 
-def phase_readings(child, logs, limit):
+# The 64-sample shift follows the 1984 ms door command. A sweep in
+# whole milliseconds alone missed all the regressions at 10, 11,
+# 20–27 and 31 samples in the first two milliseconds.
+SAMPLED_OFFSETS = (*range(0, 320, 16), 10, 11, 21, 30, 31, 286)
+
+
+def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS):
     """Move the same human utterance across one adapter block, then repeat it as a final."""
     import numpy as np
     from audiolab.files import read_wav
@@ -64,10 +70,7 @@ def phase_readings(child, logs, limit):
     source = LAB / "takes/inside-word.wav"
     reference = source.with_suffix(".txt").read_text(encoding="utf-8-sig").strip()
     pcm = read_wav(source)
-    # Millisecond steps and two fractional positions in 16 kHz audio.
-    # The 64-sample shift follows the recorded 1,984 ms door command.
-    phases = (*range(0, 320, 16), 30, 286)
-    for turn_id, shift in enumerate(phases, 1):
+    for turn_id, shift in enumerate(offsets, 1):
         samples = np.ascontiguousarray(aligned(np.pad(pcm, (shift, 0))), dtype="<f4")
         check(0 < len(samples) <= limit, "Recording outside model limits")
         for serial, name in ((1, "interim"), (2, "final")):
@@ -140,7 +143,7 @@ def queued_readings(child, logs, limit, vocabulary):
         yield "final", other if name == "word" else reference, after, b["latencyMs"]
 
 
-def run(worker, child, model_id, hints, *, validation=False, phases=False, queued=False):
+def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=False):
     logs = []
     hello = wire.parse_hello(wire.exchange(child, wire.HELLO, logs))
     check(hello["modelId"] == model_id and hello["protocol"] == wire.VERSION, "Unexpected child")
@@ -149,16 +152,24 @@ def run(worker, child, model_id, hints, *, validation=False, phases=False, queue
     totals = defaultdict(Counter)
     limit = hello["maxSamples"]
     if phases:
-        readings = phase_readings(child, logs, limit)
+        readings = phase_readings(child, logs, limit, phases)
     elif queued:
         readings = queued_readings(child, logs, limit, wire.frame(wire.VOCABULARY, body))
     else:
         readings = corpus_readings(worker, child, logs, limit, validation)
-    for kind, reference, result, ms in readings:
-        edits = measure_words(totals[kind], reference, result)
+    for index, (kind, reference, result, ms) in enumerate(readings):
+        row = totals[kind]
+        before = row["negations"] + row["shifted"]
+        edits = measure_words(row, reference, result)
+        row["latency"] += ms
         if phases or queued:
-            check(edits <= 1, f"{kind}: too much of the recorded command changed")
-        totals[kind]["latency"] += ms
+            marker_changed = row["negations"] + row["shifted"] != before
+            if not result or edits > 1 or marker_changed:
+                case = (phases or QUEUE_CASES)[index // 2]
+                print(f"{kind} {case}: edits={edits}, marker changed={marker_changed}", flush=True)
+                row["invalid"] += 1
+            if phases and kind == "final" and len(phases) > 32 and row["total"] % 32 == 0:
+                print(f"Checked {row['total']}/{len(phases)} paired offsets", flush=True)
     wire.exchange(child, None, logs, wire.frame(wire.BYE))
     check(wire.ended(child, 20) == 0, "Child did not exit cleanly")
     return totals
@@ -174,20 +185,21 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--validation", action="store_true",
                        help="Use only the separate 24 pairs and 12 controls")
-    group.add_argument("--capture-phases", action="store_true",
-                       help="Check the same recorded negation at 22 offsets as both interim and final")
+    group.add_argument("--capture-phases", nargs="?", const="sampled", choices=("sampled", "all"),
+                       help="Check interim and final reads at 26 offsets or all 320 sample positions")
     group.add_argument("--queued-finals", action="store_true",
                        help="Check paired requests already in the native pipe")
     args = parser.parse_args()
     os.environ["HF_HUB_OFFLINE"] = "1"
+    offsets = {"sampled": SAMPLED_OFFSETS, "all": range(320)}.get(args.capture_phases, ())
     # Piper is only needed when building the synthetic corpus.
-    worker = None if args.capture_phases or args.queued_finals else Voice(args.config.resolve())
+    worker = None if offsets or args.queued_finals else Voice(args.config.resolve())
     files = dict(exe=args.child.resolve(strict=True), library=args.library.resolve(strict=True),
                  weights=args.weights.resolve(strict=True))
     model_id = "whisper-ru-small"
     with wire.owned(wire.start_child(files, model_id=model_id, threads=4)) as child:
         totals = run(worker, child, model_id, () if args.without_vocabulary else DEMO,
-                     validation=args.validation, phases=args.capture_phases, queued=args.queued_finals)
+                     validation=args.validation, phases=offsets, queued=args.queued_finals)
     totals["combined"] = sum(totals.values(), Counter())
     for name, row in totals.items():
         print(f"{name}: {row['exact']}/{row['total']} exact, {row['finals']} nonempty, "
@@ -196,11 +208,11 @@ def main():
               f"{row['lost']} missing and {row['added']} extra markers in nonempty answers, "
               f"mean {row['latency'] / row['total']:.0f} ms")
 
-    if args.capture_phases or args.queued_finals:
+    if offsets or args.queued_finals:
         row = totals["combined"]
-        expected = 44 if args.capture_phases else 2 * len(QUEUE_CASES)
-        check(row["total"] == row["finals"] == expected and not (row["negations"] or row["shifted"]),
-              "A pass dropped, added or moved the recorded negation")
+        expected = 2 * len(offsets or QUEUE_CASES)
+        check(row["total"] == row["finals"] == expected and not row["invalid"],
+              "Unexpected count, changed negation or too many word edits in a recording")
 
 
 if __name__ == "__main__":

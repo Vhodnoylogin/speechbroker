@@ -43,6 +43,13 @@ def check_replay(fixture, edition):
     choices = (1, 2) if radio is None else (2,)
     if negative is not None:
         choices = (3, 4)
+    phase_file = fixture / "recorded-phase.json"
+    phase = None
+    if phase_file.exists():
+        phase = load(phase_file)
+        if type(phase) is not int or negative is None or radio is None:
+            raise ValueError("Expected a sample position for a four-turn replay")
+        choices = (4,)
     # Infer the lead from the generated clip length. Confirm every byte,
     # including the original take, silence between turns and the WAV header.
     for turns in choices:
@@ -51,7 +58,7 @@ def check_replay(fixture, edition):
         lead = 5 + extra
         if remainder or not 5 <= lead <= 120:
             continue
-        expected = game_check.recording_bytes(lead, turns, radio, negative=negative)
+        expected = game_check.recording_bytes(lead, turns, radio, negative=negative, recorded_phase=phase)
         if digest(wav) != hashlib.sha256(expected).hexdigest():
             continue
         if canonical(plan) != canonical(game_check.scenario(edition, lead, turns, radio=radio is not None)):

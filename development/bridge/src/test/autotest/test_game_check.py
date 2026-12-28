@@ -228,6 +228,38 @@ class FixtureTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unmodified test recording"):
                     prepare_trial.check_replay(target, "se")
 
+    def test_recorded_phase_moves_only_the_second_clip_and_is_verified(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            door, recorded, negative, radio = [root / f"{i}.wav" for i in range(4)]
+            audio = [bytes((i, 0)) * (8000 + 64 * (i == 1)) for i in range(1, 5)]
+            for file, data in zip((door, recorded, negative, radio), audio, strict=True):
+                file.write_bytes(game_check.encode_wav(data))
+            with patch.object(game_check, "TAKE", door), patch.object(game_check, "RECORDED", recorded):
+                for phase in (0, 10, 21, 64, 319):
+                    target = root / str(phase)
+                    args = ["game_check.py", "--edition", "vr", "--turns", "4", "--output", str(target),
+                            "--negative-wav", str(negative), "--radio-wav", str(radio), "--lead-seconds", "5",
+                            "--recorded-phase", str(phase)]
+                    with patch.object(sys, "argv", args):
+                        game_check.main()
+                    self.assertEqual(prepare_trial.check_replay(target, "vr"), 4)
+                    start = 2 * (80000 + 8000 + 96000 + phase)
+                    gap = bytes(192000)
+                    expected = (bytes(160000) + audio[0] + bytes(192000 + 2 * (phase - 64)) + audio[1]
+                                + bytes(192000 - 2 * (phase - 64)) + audio[2] + gap + audio[3] + bytes(96000))
+                    self.assertEqual(expected.index(audio[1]), start)
+                    self.assertEqual((target / "speech-test.wav").read_bytes(), game_check.encode_wav(expected))
+                    for bad in ("true", "null", "-1", "320", str((phase + 1) % 320)):
+                        (target / "recorded-phase.json").write_text(bad, encoding="utf-8")
+                        with self.assertRaises(ValueError):
+                            prepare_trial.check_replay(target, "vr")
+                for phase in (True, 0.0, -1, 320):
+                    with self.assertRaises(ValueError):
+                        game_check.recording_bytes(5, 4, audio[3], negative=audio[2], recorded_phase=phase)
+                with self.assertRaises(ValueError):
+                    game_check.recording_bytes(5, 3, audio[3], negative=audio[2], recorded_phase=10)
+
     def test_library_format_matters_even_under_the_right_name(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "versionlib-1-7-104-0.bin"

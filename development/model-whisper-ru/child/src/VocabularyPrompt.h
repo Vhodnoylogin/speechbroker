@@ -69,6 +69,20 @@ namespace WhisperRu::Child
 			return false;
 		}
 
+		// Moving the same quiet command by a few samples can change
+		// Whisper's mel frames enough to lose a word. Leave complete
+		// hops of digital silence and preserve every nonzero sample,
+		// including dither below the SoftLead measurement threshold.
+		static constexpr std::size_t hop = 160;  // 10 ms at 16 kHz
+		static std::size_t AlignedStart(const std::vector<float>& samples)
+		{
+			std::size_t zeros = 0;
+			while (zeros < samples.size() && samples[zeros] == 0.0f) {
+				++zeros;
+			}
+			return zeros == samples.size() ? 0 : zeros % hop;
+		}
+
 		bool Review(const std::vector<Piece>& pieces, std::chrono::milliseconds elapsed,
 			std::uint32_t deadlineMs) const
 		{

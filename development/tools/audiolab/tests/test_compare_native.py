@@ -77,14 +77,50 @@ class NativeComparison(unittest.TestCase):
             with patch.object(bench, "LAB", lab), patch("audiolab.files.read_wav", return_value=signal), \
                     patch.object(bench, "exchange_audio", side_effect=read):
                 results = list(bench.phase_readings(None, [], 320000))
-        self.assertEqual(len(results), 44)
-        self.assertEqual([r[0] for r in results], ["interim", "final"] * 22)
-        self.assertEqual(len({row[4].tobytes() for row in calls}), 22)
-        for i in range(22):
+                # Reuse the mocked waveform. No model is run here.
+                ids = []
+
+                def count_read(child, logs, pcm, *identity):
+                    ids.append(identity)
+                    return "Дверьми не хлопай.", 1
+
+                with patch.object(bench, "exchange_audio", count_read):
+                    count = sum(1 for _ in bench.phase_readings(None, [], 320000, range(320)))
+                self.assertEqual((count, len(ids)), (640, 640))
+                self.assertEqual(ids[-1], (320, 640, 2, True))
+        self.assertTrue({10, 11, 21, 31, 64, 286}.issubset(bench.SAMPLED_OFFSETS))
+        self.assertEqual(len(results), 52)
+        self.assertEqual([r[0] for r in results], ["interim", "final"] * 26)
+        self.assertEqual(len({row[4].tobytes() for row in calls}), 26)
+        for i in range(26):
             a, b = calls[2 * i:2 * i + 2]
             self.assertEqual(a[:4], (i + 1, 2 * i + 1, 1, False))
             self.assertEqual(b[:4], (i + 1, 2 * i + 2, 2, True))
             np.testing.assert_array_equal(a[4], b[4])
+
+    def test_offset_sweep_records_failures_and_still_reaches_the_final(self):
+        import io
+        from contextlib import redirect_stdout
+
+        ref = "Дверьми не хлопай."
+        readings = [("interim", ref, "Дверьми хлопай.", 9),
+                    ("final", ref, "Здесь не говори.", 12),
+                    ("interim", ref, "Дверьми не хвапай.", 3),
+                    ("final", ref, ref, 7)]
+        hello = dict(modelId="small", protocol=bench.wire.VERSION, maxSamples=320000)
+        output = io.StringIO()
+        with patch.object(bench.wire, "exchange"), patch.object(bench.wire, "parse_hello", return_value=hello), \
+                patch.object(bench, "phase_readings", return_value=iter(readings)), \
+                patch.object(bench.wire, "ended", return_value=0), redirect_stdout(output):
+            counts = bench.run(None, None, "small", (), phases=(14, 319))
+        for kind in ("interim", "final"):
+            self.assertEqual((counts[kind]["total"], counts[kind]["invalid"]), (2, 1))
+        self.assertEqual(counts["interim"]["lost"], 1)
+        self.assertEqual(counts["final"]["negations"], 0)
+        self.assertIn("interim 14:", output.getvalue())
+        self.assertIn("final 14:", output.getvalue())
+        self.assertNotIn("319:", output.getvalue())
+        self.assertNotIn("Дверьми", output.getvalue())
 
     def test_phases_request_one_interim_without_optional_review(self):
         import struct

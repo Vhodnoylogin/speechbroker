@@ -32,6 +32,20 @@ int main()
 	check(prompt.SoftLead(quiet), "300 ms lead and onset at the threshold");
 	quiet.insert(quiet.begin(), 321, -2 * unit);
 	check(prompt.SoftLead(quiet), "dither shifted the measurement");
+	check(prompt.AlignedStart(quiet) == 0, "dither is not silence");
+	check(prompt.AlignedStart({}) == 0 && prompt.AlignedStart(std::vector<float>(321)) == 0,
+		"empty or all zero input");
+	for (std::size_t shift = 0; shift < 320; ++shift) {
+		auto padded = quiet;
+		padded.insert(padded.begin(), 320 + shift, 0.0f);
+		padded[320 + shift] = -unit;
+		const auto skip = prompt.AlignedStart(padded);
+		check(prompt.SoftLead(padded), "leading zeros hid soft speech");
+		check(skip == shift % 160 && (320 + shift - skip) % 160 == 0,
+			"initial sample not aligned to the mel hop");
+		check(padded[320 + shift] == -unit, "lost the first nonzero sample");
+	}
+	check(prompt.AlignedStart({ -0.0f, 0.0f, unit, 0.0f }) == 2, "short zero prefix");
 	auto early = quiet;
 	early.erase(early.begin() + 321, early.begin() + 641);
 	early.resize(16000);

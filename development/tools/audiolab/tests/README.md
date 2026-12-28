@@ -455,11 +455,13 @@ establish accuracy across Russian speakers or physical microphones.
 
 Add `--capture-phases` to the native comparison to check the original
 recording “Дверьми не хлопай” in isolation. The program prefixes 0 to
-19 ms of silence in 1 ms steps plus two fractional offsets (30 and
-286 samples). In particular, the 1,984 ms door command followed by a
+19 ms of silence in 1 ms steps plus six fractional offsets (10, 11,
+21, 30, 31 and 286 samples). The 1,984 ms door command followed by a
 whole number of seconds puts the next onset four milliseconds into a
 20 ms block. This had reproduced a lost “не” in paced playback even
-when the isolated command kept it.
+when the isolated command kept it. Use `--capture-phases all` for two
+independent reads at every sample position from 0 through 319. The full
+sweep runs 640 CPU decodes of the same recorded utterance.
 
 The comparison submits every input twice under separate request IDs
 as an interim and a final of one turn. It waits for the first response
@@ -484,6 +486,15 @@ position in all 22 interims and 22 finals. All 44 readings still had one
 word edit. The queue check returned 20 replies with matching IDs. Only
 the identical pair reused an answer. A different command with the same
 sample count was recognized independently and had no added marker.
+
+The original 22 offsets missed losses at 10, 11, 20–27 and 31 samples
+in a wider sweep on the same child. Small with the Russian demo vocabulary
+now starts a quiet command on a 160-sample mel hop. It skips only the
+remainder of an initial run of exact zeros, at most 159 samples. The
+original PCM stays intact. Even one unit of PCM16 dither ends this run.
+The decoder maps both fragment times back to the original origin, rounded
+to the nearest millisecond. As before, the adapter bounds model times
+to the submitted audio. No extra decode or inferred word is involved.
 
 ## Continuous speech
 

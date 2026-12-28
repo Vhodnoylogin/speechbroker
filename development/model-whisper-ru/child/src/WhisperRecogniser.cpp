@@ -446,7 +446,9 @@ namespace WhisperRu::Child
 				const auto began = Clock::now();
 				const bool keepList = m_prompt.SoftLead(a_samples);
 				const auto& first = keepList ? m_prompt.list : m_prompt.First();
-				if (!Decode(a_samples, first, a_pieces, a_failed)) {
+				static_assert(WHISPER_HOP_LENGTH == VocabularyPrompt::hop);
+				const auto skip = keepList ? VocabularyPrompt::AlignedStart(a_samples) : 0;
+				if (!Decode(a_samples, first, a_pieces, a_failed, skip)) {
 					return false;
 				}
 				const auto took = std::chrono::ceil<std::chrono::milliseconds>(Clock::now() - began);
@@ -467,7 +469,7 @@ namespace WhisperRu::Child
 
 		private:
 			bool Decode(const std::vector<float>& a_samples, const std::string& a_prompt,
-				std::vector<Piece>& a_pieces, std::string& a_failed)
+				std::vector<Piece>& a_pieces, std::string& a_failed, std::size_t a_skip = 0)
 			{
 				const bool beams = m_options.beamSize > 1;
 				auto* params = m_api.fullDefaults(
@@ -505,20 +507,24 @@ namespace WhisperRu::Child
 					params->initial_prompt = a_prompt.c_str();
 				}
 
-				const int rc = m_api.full(m_context, *params, a_samples.data(),
-					static_cast<int>(a_samples.size()));
+				const int rc = m_api.full(m_context, *params, a_samples.data() + a_skip,
+					static_cast<int>(a_samples.size() - a_skip));
 				m_api.freeParams(params);
 				if (rc != 0) {
 					a_failed = "whisper_full failed with " + std::to_string(rc);
 					return false;
 				}
 
+				// The adapter measures from the original buffer, even when
+				// the first mel frame starts a fraction of a hop later.
+				constexpr auto perMs = WHISPER_SAMPLE_RATE / 1000;
+				const auto originMs = static_cast<std::int32_t>((a_skip + perMs / 2) / perMs);
 				const int count = m_api.segments(m_context);
 				a_pieces.reserve(static_cast<std::size_t>(count < 0 ? 0 : count));
 				for (int i = 0; i < count; ++i) {
 					Piece piece;
-					piece.startMs = static_cast<std::int32_t>(m_api.segmentT0(m_context, i) * kCentisecondMs);
-					piece.endMs = static_cast<std::int32_t>(m_api.segmentT1(m_context, i) * kCentisecondMs);
+					piece.startMs = originMs + static_cast<std::int32_t>(m_api.segmentT0(m_context, i) * kCentisecondMs);
+					piece.endMs = originMs + static_cast<std::int32_t>(m_api.segmentT1(m_context, i) * kCentisecondMs);
 					piece.text = Trimmed(m_api.segmentText(m_context, i));
 					if (piece.text.empty()) {
 						continue;

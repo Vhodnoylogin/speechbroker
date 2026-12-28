@@ -10,6 +10,7 @@ DEVELOPMENT = Path(__file__).resolve().parents[4]
 TAKE = DEVELOPMENT / "tools" / "audiolab" / "takes" / "door-closed.wav"
 RECORDED = TAKE.with_name("inside-word.wav")
 TURN_GAP_SECONDS = 6
+FRAME_SAMPLES = 320  # 20 ms at 16 kHz
 BYTES_PER_SECOND = 16000 * 2
 
 
@@ -92,19 +93,30 @@ def worker_samples(path):
     return samples
 
 
-def recording_bytes(lead_seconds, turns=1, radio=None, *, negative=None):
+def recording_bytes(lead_seconds, turns=1, radio=None, *, negative=None, recorded_phase=None):
     """Provide time for a fresh world, Papyrus registration and model startup."""
     if (turns not in (1, 2, 3, 4) or not 5 <= lead_seconds <= 120
             or (negative is not None) != (turns >= 3) or (turns >= 3 and radio is None)
             or (turns == 1 and radio is not None)):
         raise ValueError("Invalid test recording length")
+    if recorded_phase is not None and (turns != 4 or type(recorded_phase) is not int
+                                       or not 0 <= recorded_phase < FRAME_SAMPLES):
+        raise ValueError("Expected one sample position within a four-turn replay block")
     door = samples_from(TAKE)
     clips = [door] * turns if radio is None else [door, radio]
     if negative is not None:
         clips.insert(1, negative)
     if turns == 4:
         clips.insert(1, samples_from(RECORDED))
-    speech = bytes(BYTES_PER_SECOND * TURN_GAP_SECONDS).join(clips)
+    gap = BYTES_PER_SECOND * TURN_GAP_SECONDS
+    if recorded_phase is None:
+        speech = bytes(gap).join(clips)
+    else:
+        # Move only the human recording within its two surrounding pauses.
+        # Keep all other onsets and the total number of samples unchanged.
+        shift = 2 * (recorded_phase - (len(door) // 2) % FRAME_SAMPLES)
+        speech = (door + bytes(gap + shift) + clips[1] + bytes(gap - shift)
+                  + negative + bytes(gap) + radio)
     return encode_wav(bytes(BYTES_PER_SECOND * lead_seconds) + speech + bytes(BYTES_PER_SECOND * 3))
 
 
@@ -185,6 +197,8 @@ def main():
                         help="Four adds the unchanged human recording before the synthesized prohibition")
     parser.add_argument("--radio-wav", type=Path, help="End with Polygon's radio self-test")
     parser.add_argument("--negative-wav", type=Path, help="Insert 'Не закрывай дверь.' before the radio check")
+    parser.add_argument("--recorded-phase", type=int,
+                        help="Place the human prohibition at sample 0–319 within a 20 ms capture block")
     parser.add_argument("--papyrus", action="store_true", help="Also prepare test-only sources in psc/")
     args = parser.parse_args()
     if not 5 <= args.lead_seconds <= 120:
@@ -196,13 +210,18 @@ def main():
     if args.radio_wav and args.turns == 1:
         parser.error("--radio-wav requires --turns 2, 3 or 4")
     documents = cpu_settings()
+    if args.recorded_phase is not None:
+        if args.turns != 4 or not 0 <= args.recorded_phase < FRAME_SAMPLES:
+            parser.error("--recorded-phase requires four turns and a sample position from 0 to 319")
+        documents["recorded-phase.json"] = args.recorded_phase
     documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns, radio=bool(args.radio_wav))
     scripts = papyrus_sources() if args.papyrus else {}
     # Resolve the large-file dependency before creating anything on disk.
     try:
         radio = worker_samples(args.radio_wav) if args.radio_wav else None
         negative = worker_samples(args.negative_wav) if args.negative_wav else None
-        wav = recording_bytes(args.lead_seconds, args.turns, radio, negative=negative)
+        wav = recording_bytes(args.lead_seconds, args.turns, radio, negative=negative,
+                              recorded_phase=args.recorded_phase)
     except (FileNotFoundError, EOFError, wave.Error, ValueError):
         parser.error("Expected a materialized Git LFS door take and worker WAVs in mono PCM16 at 16 kHz")
     args.output.mkdir(parents=True, exist_ok=False)

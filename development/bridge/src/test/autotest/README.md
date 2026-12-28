@@ -220,6 +220,13 @@ synthesized files. The fixture places the repository's original
 `inside-word.wav` after the door command and before the synthesized
 prohibition. The final radio check and its tie remain mandatory.
 
+For a capture-boundary regression, add `--recorded-phase 10` or
+`--recorded-phase 21` to the four-turn generator. It moves only the
+human prohibition within the adjacent pauses. The phase counts 16 kHz
+samples from the start of a 320-sample capture block. Keep the generated
+`recorded-phase.json` beside the fixture until verification. It is used
+to reconstruct the expected WAV exactly and never staged in the game.
+
 The recorded target is “Дверьми не хлопай”. The verifier checks its
 first two words and a distinct third word. Report the accuracy of the
 last verb separately. The following synthesized “Не закрывай дверь.”
