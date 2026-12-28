@@ -1,6 +1,8 @@
 #include "bus/SubscriptionRegistry.h"
+#include "bus/Utterance.h"
 
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 
 int main()
@@ -10,10 +12,14 @@ int main()
 	registry.Subscribe(ns, { "world" });
 
 	int failures = 0;
-	const auto check = [&](const std::string& text, const std::string& phrase,
-		                   float low, float high) {
-		const auto match = registry.Match(ns, text);
-		const auto listeners = registry.Audience("world", text);
+	const auto check = [&](const std::string& text, const std::string& phrase, float low,
+		                   float high, std::initializer_list<SpeechBroker::Alternative> alternatives = {}) {
+		SpeechBroker::Utterance item;
+		item.topic = "world";
+		item.text = text;
+		item.alternatives = alternatives;
+		const auto match = registry.Match(ns, item);
+		const auto listeners = registry.Audience(item);
 		const bool audience = phrase.empty() ? listeners.empty() :
 			listeners.size() == 1 && listeners[0].ns == ns &&
 			listeners[0].match.phrase == phrase && listeners[0].match.score == match.score;
@@ -50,6 +56,15 @@ int main()
 	registry.SetVocabulary(ns, { "Закрывай дверь", "Не закрывай дверь" });
 	check("не закрывай дверь.", "Не закрывай дверь", 1.0f, 1.0f);
 	check("закрывай дверь!", "Закрывай дверь", 1.0f, 1.0f);
+	// The top reading can drop or insert a negation. Preserve the alternatives
+	// and do not let the first reading decide the command on its own.
+	check("Закрывай дверь", "", 0.0f, 0.0f, { { "не закрывай дверь", 0.56f } });
+	check("Не закрывай дверь", "", 0.0f, 0.0f, { { "закрывай дверь", 0.8f } });
+	check("Закрывай дверь", "", 0.0f, 0.0f,
+		{ { "Закрывай двер.", 0.8f }, { "Нет, закрывай дверь.", 0.3f } });
+	check("Закрывай дверь", "Закрывай дверь", 1.0f, 1.0f, { { "Закрывай двер.", 0.8f } });
+	check("Не закрывай дверь", "Не закрывай дверь", 1.0f, 1.0f,
+		{ { "", 0.0f }, { "...", 0.05f }, { "НЕ закрывает дверь", 0.6f } });
 	registry.SetVocabulary(ns, { "Дверьми не хлопай" });
 	check("Дверьми НЕ хлопай!", "Дверьми не хлопай", 1.0f, 1.0f);
 	check("Дверьми хлопай!", "", 0.0f, 0.0f);

@@ -21,8 +21,7 @@ namespace SpeechBroker
 		// vocabularies recognise the phrase. The bridge can answer that itself
 		// without asking anybody: the vocabularies are its own, and so are the
 		// thresholds of the classes.
-		const auto heard = SubscriptionRegistry::Get().Audience(a_utterance.topic,
-			a_utterance.text);
+		const auto heard = SubscriptionRegistry::Get().Audience(a_utterance);
 
 		for (const auto& who : heard) {
 			// Whether it would reach the threshold of its class - by the same estimate

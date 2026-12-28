@@ -1,12 +1,29 @@
 #include "SubscriptionRegistry.h"
 
-#include "core/Text.h"
+#include "Utterance.h"
 
 #include <algorithm>
 #include <cctype>
 
 namespace SpeechBroker
 {
+	namespace
+	{
+		Text::Normalized ForVocabulary(const Utterance& a_utterance)
+		{
+			auto heard = Text::Normalize(a_utterance.text);
+			for (const auto& alternative : a_utterance.alternatives) {
+				const auto other = Text::Normalize(alternative.text);
+				if (!other.text.empty() && other.negations != heard.negations) {
+					// Never guess which reading lost or added a negation. Leave
+					// both available to subscribers, with no vocabulary match.
+					return {};
+				}
+			}
+			return heard;
+		}
+	}
+
 	SubscriptionRegistry& SubscriptionRegistry::Get()
 	{
 		static SubscriptionRegistry instance;
@@ -100,30 +117,33 @@ namespace SpeechBroker
 		return false;
 	}
 
-	VocabularyMatch SubscriptionRegistry::Match(const std::string& a_ns, const std::string& a_text) const
+	VocabularyMatch SubscriptionRegistry::Match(const std::string& a_ns, const Utterance& a_utterance) const
 	{
+		const auto text = ForVocabulary(a_utterance);
+		if (text.text.empty()) {
+			return {};
+		}
 		std::scoped_lock lock(_mutex);
 
 		auto it = _entries.find(a_ns);
 		if (it == _entries.end()) {
 			return VocabularyMatch{};
 		}
-		return BestOf(it->second, Text::Normalize(a_text));
+		return BestOf(it->second, text);
 	}
 
-	std::vector<Listener> SubscriptionRegistry::Audience(const std::string& a_topic,
-		const std::string& a_text) const
+	std::vector<Listener> SubscriptionRegistry::Audience(const Utterance& a_utterance) const
 	{
 		std::vector<Listener> out;
-		if (a_text.empty()) {
+		const auto text = ForVocabulary(a_utterance);
+		if (text.text.empty()) {
 			return out;
 		}
 
 		std::scoped_lock lock(_mutex);
-		const auto text = Text::Normalize(a_text);
 
 		for (const auto& [ns, entry] : _entries) {
-			if (!entry.active || entry.vocabulary.empty() || !Hears(entry, a_topic)) {
+			if (!entry.active || entry.vocabulary.empty() || !Hears(entry, a_utterance.topic)) {
 				continue;
 			}
 			auto match = BestOf(entry, text);

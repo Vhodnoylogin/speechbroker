@@ -476,10 +476,8 @@ namespace
 			utterance.complete = a_step.value("complete", 1.0f);
 			utterance.isFinal = true;
 
-			// The other hypotheses of the engine. The auction does not ask for them yet,
-			// but an utterance is obliged to carry them whole: a subscriber is entitled
-			// to see that the phrase can be understood otherwise, and the bridge is not
-			// entitled to decide that for it.
+			// Keep all readings. The vocabulary checks for conflicting negations
+			// and subscribers can inspect each alternative independently.
 			if (a_step.contains("alternatives")) {
 				for (const auto& alt : a_step["alternatives"]) {
 					utterance.alternatives.push_back(SpeechBroker::Alternative{
@@ -543,7 +541,9 @@ namespace
 				_waiting.push_back(id);
 				spdlog::info("utterance {} is held - no bids are gathered", id);
 			} else {
-				PlaceBids(id, utterance.text, utterance.score, topic);
+				if (offered) {
+					PlaceBids(*offered);
+				}
 				// The outcome is settled by the auctioneer itself once the bid window has run
 				// out, from the thread of the scheduler. We wait for it rather than settle
 				// on its behalf.
@@ -574,23 +574,22 @@ namespace
 		// subscriber would reach the threshold. A real subscriber works it out
 		// itself; here the simplest defensible rule is taken, because the behaviour
 		// of subscribers is not what the check is about.
-		void PlaceBids(std::int32_t a_id, const std::string& a_text, float a_score,
-			const std::string& a_topic) const
+		void PlaceBids(const SpeechBroker::Utterance& a_item) const
 		{
-			const auto heard = SpeechBroker::SubscriptionRegistry::Get().Audience(a_topic, a_text);
+			const auto heard = SpeechBroker::SubscriptionRegistry::Get().Audience(a_item);
 			for (const auto& who : heard) {
 				const bool  greedy = _roster.Greedy(who.ns);
 				const float confidence = who.match.Confidence();
-				SpeechBroker::UtteranceStore::Get().AddBid(a_id,
+				SpeechBroker::UtteranceStore::Get().AddBid(a_item.id,
 					SpeechBroker::BidRecord{ who.ns, confidence, who.costClass, greedy, who.match.phrase });
 				spdlog::info("bid {}: confidence {:.2f} on the vocabulary alone (the utterance "
 				             "was heard at {:.2f}, which is not this subscriber's business), "
 				             "phrase '{}', {}{}",
-					who.ns, confidence, a_score, who.match.phrase,
+					who.ns, confidence, a_item.score, who.match.phrase,
 					CostName(who.costClass), greedy ? ", greedy" : "");
 			}
 			if (heard.empty()) {
-				spdlog::info("no bids - not one subscriber of topic {} recognised the phrase", a_topic);
+				spdlog::info("no bids - not one subscriber of topic {} recognised the phrase", a_item.topic);
 			}
 		}
 
@@ -609,7 +608,7 @@ namespace
 					continue;
 				}
 				spdlog::info("utterance {} let go - bidding late", id);
-				PlaceBids(id, item->text, item->score, item->topic);
+				PlaceBids(*item);
 			}
 			_waiting.swap(still);
 		}

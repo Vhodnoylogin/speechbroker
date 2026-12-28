@@ -231,7 +231,7 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 		if (!item) {
 			return {};
 		}
-		return RE::BSFixedString{ SubscriptionRegistry::Get().Match(a_ns.c_str(), item->text).phrase };
+		return RE::BSFixedString{ SubscriptionRegistry::Get().Match(a_ns.c_str(), *item).phrase };
 	}
 
 	float PapyrusApi::GetVocabularyScore(Tag, std::int32_t a_id, Str a_ns)
@@ -241,7 +241,7 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 			Log::Info("$SPEECHBROKER_LOG_MATCH_NO_UTTERANCE", a_ns.c_str(), a_id);
 			return 0.0f;
 		}
-		const auto match = SubscriptionRegistry::Get().Match(a_ns.c_str(), item->text);
+		const auto match = SubscriptionRegistry::Get().Match(a_ns.c_str(), *item);
 		// The most important line in the log: it proves the event reached the script.
 		// Without it "the script kept quiet" and "the event never arrived" look alike.
 		Log::Info("$SPEECHBROKER_LOG_MATCH",
@@ -252,7 +252,7 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 	float PapyrusApi::GetVocabularyMargin(Tag, std::int32_t a_id, Str a_ns)
 	{
 		auto item = UtteranceStore::Get().Find(a_id);
-		return item ? SubscriptionRegistry::Get().Match(a_ns.c_str(), item->text).margin : 0.0f;
+		return item ? SubscriptionRegistry::Get().Match(a_ns.c_str(), *item).margin : 0.0f;
 	}
 
 	void PapyrusApi::Bid(Tag, std::int32_t a_id, Str a_ns, float a_confidence, std::int32_t a_costClass,
@@ -266,7 +266,7 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 		auto        stored = UtteranceStore::Get().Find(a_id);
 		std::string phrase;
 		if (stored) {
-			phrase = SubscriptionRegistry::Get().Match(a_ns.c_str(), stored->text).phrase;
+			phrase = SubscriptionRegistry::Get().Match(a_ns.c_str(), *stored).phrase;
 		}
 
 		// THE STANDING DECLARATION IS NOT UNDERCUT BY A BID. Declare says what this

@@ -11,6 +11,8 @@
 
 namespace SpeechBroker
 {
+	struct Utterance;
+
 	struct VocabularyMatch
 	{
 		std::string phrase;
@@ -86,11 +88,10 @@ namespace SpeechBroker
 		void SetVocabulary(const std::string& a_ns, std::vector<std::string> a_phrases);
 		void ClearVocabulary(const std::string& a_ns);
 
-		VocabularyMatch          Match(const std::string& a_ns, const std::string& a_text) const;
+		VocabularyMatch Match(const std::string& a_ns, const Utterance& a_utterance) const;
 		// Who is in the room: the subscribers of this topic whose vocabularies
 		// recognised the phrase.
-		std::vector<Listener>    Audience(const std::string& a_topic,
-			const std::string& a_text) const;
+		std::vector<Listener>    Audience(const Utterance& a_utterance) const;
 		std::vector<std::string> MergedVocabulary() const;
 		// Who declared themselves and on which topics - so that a participant can
 		// show it to the player.

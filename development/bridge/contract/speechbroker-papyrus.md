@@ -81,6 +81,10 @@ similarity. Punctuation counts as a word boundary. A missing, added, moved or
 different marker excludes that candidate from the score and margin. If no phrase
 matches, `GetVocabularyMatch` returns an empty string and both numbers are zero.
 
+If a nonempty alternative differs from the leading reading on those markers,
+the bridge reports no vocabulary match for the utterance. `GetText` and
+`GetAlternatives` still expose the original readings for clarification.
+
 For example, `не закрывай дверь` cannot match `закрой дверь`. Words such as `мне`
 and `небо` contain no marker. Adding `пожалуйста` before a negation changes its
 position, so declare that variant separately if needed. This check only uses the
