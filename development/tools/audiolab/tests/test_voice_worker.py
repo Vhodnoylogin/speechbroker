@@ -387,6 +387,38 @@ class Audio(unittest.TestCase):
                 voice.write_pcm(path, pcm)
                 self.expect_error("incomplete", "transcribe", wav=str(path))
 
+    def test_quiet_tail_at_chunk_and_capture_boundaries(self):
+        length = voice.RATE * voice.MAX_SECONDS
+        pcm = np.full(length, 2 / 32768, dtype="float32")
+        pcm[::2] *= -1
+        self.assertEqual(voice._quiet_tail(pcm), length)
+        for tail in (0, 1, voice.RATE - 1, voice.RATE, voice.RATE + 1, length - 1):
+            at = length - 1 - tail
+            for edge in (-3, 3):
+                with self.subTest(tail=tail, edge=edge):
+                    pcm[at] = edge / 32768
+                    self.assertEqual(voice._quiet_tail(pcm), tail)
+            pcm[at] = 0
+
+    def test_dither_or_quiet_room_does_not_finish_interrupted_speech(self):
+        tone = .04 * np.sin(2 * np.pi * np.arange(1600) / 80)
+        rng = np.random.default_rng(14)
+        for peak in (1, 2):
+            with self.subTest(peak=peak):
+                # Use exact input PCM units. Writing a quiet float through
+                # the renderer would truncate a single step to zero.
+                tail = rng.integers(-peak, peak + 1, size=6400) / 32768
+                tail[-1] = peak / 32768
+                cut = np.r_[np.zeros(770 * 16), tone, tail].astype("float32")
+                answer = self.provider.recognizer.recognize.return_value
+                with self.assertRaises(voice.VoiceError) as error:
+                    voice.transcript("cut", answer, cut)
+                self.assertEqual(error.exception.code, "incomplete")
+                # A fade before the same room tone is a complete turn.
+                cut[770 * 16:870 * 16] *= np.linspace(1, 0, len(tone))
+                final = voice.transcript("whole", answer, cut)
+                self.assertEqual((final["endMs"], final["audioMs"]), (870, 1270))
+
     def test_fading_speech_keeps_its_full_duration_with_zero_padding(self):
         pcm = np.zeros(40000, dtype="float32")
         signal = np.arange(14400)

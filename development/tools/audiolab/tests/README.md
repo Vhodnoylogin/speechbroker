@@ -86,6 +86,9 @@ Both models now rejected 14/14 interrupted turns and accepted all six
 controls. Eight of the 14 cuts per model had previously produced a
 partial final. These positions cover this pair of recordings only. The
 first three controls on the second row end during the recorded lead.
+The later near-silence check repeats the interruption at 720 ms with
+400 ms of room tone. The two interrupted inputs have separate event
+IDs. Neither may enter the dialogue before the complete control.
 
 ## Concurrent output, 2026-12-27 UTC
 
@@ -120,17 +123,59 @@ six interruptions when combined with the filename labels. Appending 400
 or 1600 ms of zero samples to the interrupted recordings used to produce
 12 partial finals on Small and 12 on Turbo.
 
-Use `check_voice_offline.py --corpus --padded`. The first check probes
-the signal at every padding length from 1 to 160 samples. The second
-runs every labeled recording with both long pauses through the local
-worker. Only this second check runs ASR. These variants are generated
-in the test directory and discarded.
+The first version of `check_voice_offline.py --corpus --padded` checked
+the signal at every padding length from 1 to 160 samples. It then ran
+every labeled recording with both long pauses through the local worker.
+Only this second step runs ASR. The test discards the temporary variants.
 
 The direct check matched all 3,520 labels, including 960 interruptions.
 At the protocol boundary Small and Turbo each accepted all 32 complete
 variants with their full durations and refused all 12 interruptions. A recording
 with a noise gate may resemble an abrupt cut. These signal checks
 cannot establish the player's intent.
+
+### Near-silent tails, 2026-12-28 UTC
+
+In a separate Small check, adding 400 ms of one-step noise or the first
+400 ms of the recorded `silence.wav` to each interruption resulted in
+12 partial finals. This room recording peaks at two PCM16 steps in the
+selected interval. The worker now measures the end just before such a
+quiet tail while keeping all the input samples for the model. Stronger
+noise and different microphones need separate checks.
+
+`--padded` now includes the two quiet variants alongside both durations
+of digital silence. It also checks the sample boundary at all three peak
+levels directly. Zero-padded and near-silent examples share the original
+labels. Exact lexical scores still use the unmodified recordings.
+
+On both six-thread CPU profiles the direct check matched all 10,560
+boundaries. Each worker accepted all 64 complete variants with the
+original duration plus the added tail and refused all 24 interrupted
+variants as `incomplete`. The native reservation checks passed in both
+directions at all three simulated sample rates. These are file and
+in-memory results. No physical endpoint was opened.
+
+The boundary search walks backward one second at a time. A 120 s float32
+input with 100 s of padding used about 95 KiB of peak temporary memory in
+Python's `tracemalloc`, down from 9,376 KiB for the full-array search.
+This measurement excludes the original PCM and the speech models.
+All 3,945 comparisons with the last sample above two PCM16 steps agreed.
+They included all 45 input recordings, their padded variants, random
+edges and one-second boundaries up to 120 seconds. In a separate signal
+check, 432 abrupt sine endings were rejected and 432 fades were accepted.
+These last two checks exercise signal analysis only.
+
+With the bounded search the full 45-take check saw 21/34 exact recordings
+and 25 edits in 111 words for Small, 25/34 and 14 edits for Turbo.
+Both accepted all 16 labeled complete takes and rejected all six cuts and
+silence. Small also repeated the 88-variant check with identical decisions.
+
+Both profiles passed `check_dialogue.py` with `--long --loopback`,
+including the resumed word with a quiet tail. The fixture refused three
+interrupted inputs and one split WAV, then delivered the complete
+recording once. The answer hash began with `9c8502de2ca8` on both
+profiles. The seven warmed Turbo calls in that run had a median of
+6,098 ms and a maximum of 7,386 ms.
 
 ## Pitch comparison
 
@@ -218,6 +263,20 @@ widths, while Turbo retained the whole phrase. At width 1 the incorrect
 Small transcript still had a completeness estimate of 0.7834. That
 estimate describes the end of the turn. Verify consequential instructions
 with the player before acting on a transcript.
+
+In a separate Autotest `polygon self-test` both models received the same
+1814 ms synthesized “Не закрывай дверь.” WAV (SHA-256 prefix
+`17ed198f3e2d`). Small preserved “не” but returned “не закрывает дверь.”
+and the client reported `mismatch`. Turbo matched the full phrase.
+Checking negations alone would have missed this change in the verb.
+
+In a separate disposable dialogue with that WAV, the test agent always
+requested clarification. It then received “Уточняю текстом. Оставь дверь
+открытой.” as a new text event. Submitting the same text event ID twice
+created one correction. The earlier speech event carried the original WAV
+hash. Both CPU profiles displayed one response per turn. No game action
+reached the executor. This was an explicit test reply. The worker does
+not detect the verb error automatically.
 
 ## Continuous speech
 

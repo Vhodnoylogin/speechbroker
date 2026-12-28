@@ -141,21 +141,40 @@ def write_pcm(path, pcm, *, deadline=None):
             pending.unlink(missing_ok=True)
 
 
+def _quiet_tail(pcm):
+    """Count silence, including dither, without copying the whole recording."""
+    import numpy as np
+
+    floor = 2 / 32768
+    if abs(float(pcm[-1])) > floor:
+        return 0
+    # A reversed view and one second of scratch space suffice even at
+    # the 120 s limit. argmax also returns 0 for an all-false slice.
+    reverse = pcm[::-1]
+    for at in range(0, len(reverse), RATE):
+        active = np.abs(reverse[at:at + RATE]) > floor
+        index = int(np.argmax(active))
+        if active[index]:
+            return at + index
+    return len(pcm)
+
+
 def cut_at_end(pcm, after_ms):
     """Check the signal at the edge even if the decoder skipped a new word."""
     import numpy as np
 
     block = RATE // 100
     level = np.sqrt(np.mean(pcm[-block:] ** 2))
-    if pcm[-1] == 0:
-        # Digital padding can hide a cut. Move only the test boundary,
-        # leaving the model input, timestamps and reported duration intact.
-        padding = int(np.argmax(pcm[::-1] != 0))
-        if not padding:
-            return False
+    # Dither and a quiet captured room can leave one or two PCM16 steps
+    # in the pause. Move only this test boundary. Leave recognition,
+    # timestamps and reported duration on the original signal.
+    padding = _quiet_tail(pcm)
+    if padding == len(pcm):
+        return False
+    if padding:
         pcm = pcm[:-padding]
         after_ms -= (padding * 1000 + RATE - 1) // RATE
-        # A steady DC level switching to zero is not a voiced onset.
+        # A steady DC level switching to quiet is not a voiced onset.
         level = max(level, np.std(pcm[-block:]))
     if float(level) * 32768 < 120:
         return False

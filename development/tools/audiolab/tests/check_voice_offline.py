@@ -79,10 +79,16 @@ def measure(stats, reference, text):
 
 
 def padded_takes(folder, samples, takes):
-    """Add digital silence without changing the speech or its label."""
+    """Add silent and near-silent tails without changing the source WAV."""
     import numpy as np
     from audiolab.voice import cut_at_end
 
+    with wave.open(str(LAB / "takes/silence.wav"), "rb") as source:
+        check(source.getparams()[:3] == (1, 2, 16000), "Expected mono PCM16 silence at 16 kHz")
+        room = source.readframes(6400)
+    check(len(room) == 12800 and np.abs(np.frombuffer(room, dtype="<i2").astype(int)).max() == 2,
+          "Expected 400 ms of room tone peaking at two PCM16 steps")
+    rng = np.random.default_rng(833)
     for index, (path, finished) in enumerate(takes.items()):
         with wave.open(str(samples[path][0]), "rb") as source:
             check(source.getparams()[:3] == (1, 2, 16000), "Expected mono PCM16 at 16 kHz")
@@ -91,16 +97,20 @@ def padded_takes(folder, samples, takes):
         # Test the acoustic boundary at each sample in one 10 ms block.
         # The full worker below supplies independent decoder timestamps.
         signal = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768
-        padded = np.pad(signal, (0, 160))
-        for count in range(1, 161):
-            cut = cut_at_end(padded[:len(signal) + count], (count + 15) // 16)
-            check(cut != finished, f"Wrong signal boundary for {path.stem} with {count} zeros")
-        for tail_ms in (400, 1600):
-            variant = folder / f"pad-{index}-{tail_ms}.wav"
+        for peak in (0, 1, 2):
+            tail = np.tile(np.array([-peak, peak], dtype="float32"), 80) / 32768
+            padded = np.concatenate((signal, tail))
+            for count in range(1, 161):
+                cut = cut_at_end(padded[:len(signal) + count], (count + 15) // 16)
+                check(cut != finished, f"Wrong boundary for {path.stem}, peak {peak}, {count} samples")
+        dither = rng.integers(-1, 2, 6400).astype("<i2").tobytes()
+        for kind, tail in (("zero", bytes(12800)), ("pause", bytes(51200)),
+                           ("dither", dither), ("room", room)):
+            variant = folder / f"pad-{index}-{kind}.wav"
             with wave.open(str(variant), "wb") as target:
                 target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-                target.writeframes(pcm + bytes(32 * tail_ms))
-            yield variant, path.stem, finished, (len(pcm) + 31) // 32 + tail_ms
+                target.writeframes(pcm + tail)
+            yield variant, f"{path.stem}/{kind}", finished, (len(pcm) + len(tail) + 31) // 32
 
 
 def exercise(args, folder):
@@ -185,7 +195,7 @@ def exercise(args, folder):
             raise RuntimeError(f"Padded {name} ({duration} ms): {error}") from error
     if padded:
         finished_count = sum(finished for _, finished, _ in padded.values())
-        print(f"PASS {160 * len(takes)} acoustic boundaries and zero padding through v1, "
+        print(f"PASS {3 * 160 * len(takes)} acoustic boundaries and quiet tails through v1, "
               f"{finished_count} finished, {len(padded) - finished_count} cut")
     totals = {}
     silence_count = 0
@@ -335,7 +345,7 @@ def main():
     parser.add_argument("--voice", default="ru_RU-irina-medium")
     parser.add_argument("--takes", action="store_true", help="Also check the labeled Audiolab WAVs")
     parser.add_argument("--corpus", action="store_true", help="Measure all Audiolab takes (includes --takes)")
-    parser.add_argument("--padded", action="store_true", help="Repeat labeled WAVs with 400 and 1600 ms of zeros")
+    parser.add_argument("--padded", action="store_true", help="Repeat labeled WAVs with silence, dither and room tone")
     parser.add_argument("--loopback", action="store_true", help="Also simulate live endpoints in memory")
     parser.add_argument("--lease-probe", type=Path, help="Voice Adapter voice-capture-control.exe (implies --loopback)")
     args = parser.parse_args()

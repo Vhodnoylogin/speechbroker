@@ -107,8 +107,9 @@ materialized by Git LFS. The last one uses a trusted Autotest test fixture,
 a disposable SQLite channel and the test fixture's storage backend. It checks
 the synthesized question and answer, rejection of clipped or split input, recovery by
 text, duplicate delivery and two separate commands from the same recording.
-A second session checks a complete phrase followed by an interrupted word.
-Only the full two-phrase recording should reach the dialogue.
+A second session checks a complete phrase followed by an interrupted word
+both with and without 400 ms of quiet room tone. Only the full two-phrase
+recording should reach the dialogue.
 The test checks that the executor received no game commands. It never
 attaches to a real session.
 
@@ -125,10 +126,12 @@ the worker rejects the original 22.05 kHz files before using Audiolab's
 reader to resample them in a temporary directory. Source WAVs remain unchanged.
 
 Add `--padded` to `check_voice_offline.py` to repeat every labeled take
-with 400 and 1600 ms of digital silence. The test checks each decision
-and the full duration of accepted WAVs through v1. It also checks the
-acoustic boundary directly with 1 to 160 trailing zeros. These extra
-examples are excluded from the word error rate.
+with 400 and 1600 ms of digital silence, 400 ms of one-step noise and
+400 ms from the start of `takes/silence.wav`. The test checks each
+decision and the full duration of accepted WAVs through v1. It also
+checks the acoustic boundary directly with 1 to 160 trailing samples
+at zero, one and two PCM16 steps. These extra examples are excluded
+from the word error rate.
 
 The report separates recordings from synthesis. It counts exact matches
 with Audiolab's case and punctuation normalization. Word error rate (WER)
@@ -274,10 +277,12 @@ local background at the cut. This heuristic can miss a quiet onset or reject
 a new noise burst. Blank trailing fragments do not enter the completeness
 estimate. A malformed model segment fails the whole request.
 
-Trailing digital zeros can hide an interrupted word. The cut check also
-looks at the last 10 ms before the padding, ignoring a constant DC offset
-in that window. The decoder receives the original waveform and the client
-retains its full duration. A hard noise gate can also make a finished
+Trailing silence can hide an interrupted word. The cut check also looks
+at the last 10 ms before a tail whose samples lie between −2 and +2 in
+PCM16 units. This covers digital silence and very low noise such as
+dither. The check ignores a constant DC offset in that window. The decoder
+receives the original waveform and the client retains its full duration.
+Louder noise can still mask a cut. A hard noise gate can make a finished
 phrase end abruptly.
 
 Timed words must reproduce the decoder's segment text after normalizing

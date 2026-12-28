@@ -47,7 +47,7 @@ def refuse_cut(session, worker, sample):
 
 
 def resumed_speech(worker, question):
-    """Compare a clipped second phrase against the complete two-phrase turn."""
+    """Compare two clipped endings against the complete two-phrase turn."""
     from test_owner_text import Terminal
 
     def pcm(path):
@@ -57,16 +57,19 @@ def resumed_speech(worker, question):
 
     first = pcm(question)
     second = pcm(LAB / "takes/door-closed.wav")
-    cut, whole = (question.with_name(name + ".wav") for name in ("resumed", "whole"))
+    cut, quiet, whole = (question.with_name(name + ".wav") for name in ("resumed", "room", "whole"))
     # 720 ms includes the recorded lead and the beginning of “Закрой”.
     onset = 720 * 16 * 2
     check(len(second) > onset, "Expected the complete door recording")
-    for path, suffix in ((cut, second[:onset]), (whole, second)):
+    room = pcm(LAB / "takes/silence.wav")[:400 * 16 * 2]
+    check(len(room) == 400 * 16 * 2 and any(room), "Missing room tone")
+    for path, suffix in ((cut, second[:onset]), (quiet, second[:onset] + room), (whole, second)):
         with wave.open(str(path), "wb") as out:
             out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
             out.writeframes(first + suffix)
     with conversation() as session:
         refuse_cut(session, worker, cut)
+        refuse_cut(session, worker, quiet)
         ack = session.submit("wav-whole", worker=worker, wav=whole)
         item = session.take()
         words = item["text"].casefold().translate(str.maketrans("", "", ".?!,")).split()
@@ -348,7 +351,7 @@ def main():
         # Keep the test fixture's original 30-second session for player turns.
         check(worker.transcribe(answer)["text"].casefold().strip(".!? ") == reply.casefold().strip(".!? "),
               "Spoken response mismatch")
-        print(f"PASS {welcome['model']} {welcome['device']} dialogue, both cuts and split refused, "
+        print(f"PASS {welcome['model']} {welcome['device']} dialogue, three cuts and split refused, "
               "whole turn delivered, text recovery, "
               "two recorded turns, no replay or game command, "
               f"reply WAV SHA256 {hashlib.sha256(answer.read_bytes()).hexdigest()}")
