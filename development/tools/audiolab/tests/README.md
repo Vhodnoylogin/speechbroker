@@ -325,6 +325,57 @@ human recording. Of 32 synthesized negatives it lost two markers (“Не
 counterparts. One of 16 controls gained an extra “не” in “Теперь покажи
 дневник”. These are decoder errors that can persist in complete audio.
 
+## Native Small comparison
+
+Run [compare_native.py](compare_native.py) with the Audiolab interpreter.
+Pass the built child executable, the pinned b5130 runtime DLL, the verified
+GGML Small model directory and the worker configuration for Piper. This
+measurement needs no device, game or running worker process.
+
+```powershell
+& $python -IB -X utf8 tests/compare_native.py --child $child --library $dll --weights $ggml --config $config
+```
+
+The test uses the child protocol, CPU, four threads, beam width 5 and the
+three Russian demo phrases. `--without-vocabulary` provides an independent
+control. Each request contains an isolated recording. The approximate
+20 ms gate keeps 800 ms including the 120 ms onset and cuts the final
+pause. A take too quiet to trigger is still measured as supplied. The
+decoder sees no request deadline. This estimates recognition accuracy
+only. The paced adapter replay checks actual turn boundaries, timeouts
+and lost samples. The worker separately checks cuts and silence.
+
+Both comparison programs accept `--validation` to run only the separate
+24 pairs and 12 controls. In every group a shift is counted separately
+when the same marker sequence occurs at different word positions. A
+marker may shift because another word was inserted or deleted nearby.
+Neither test stores the transcripts.
+
+### Russian Small on CPU, 2026-12-28 UTC
+
+| Prompt policy | Exact utterances | Word edits | Missing markers | Extra markers |
+|---|---:|---:|---:|---:|
+| Original comma list | 88/138 | 79/455 | 2 | 1 |
+| No hints | 101/138 | 62/455 | 3 | 0 |
+| Separate sentences only | 99/138 | 61/455 | 4 | 0 |
+| Separate sentences with a second reading for low scores | 100/138 | 59/455 | 2 | 0 |
+| Original list on the separate set | 44/60 | 18/183 | 0 | 1 |
+| Revised policy on the separate set | 47/60 | 14/183 | 0 | 0 |
+
+The initial comparison used the 34 human recordings, four synthetic
+takes, 20 dialogue lines, 32 pairs and 16 controls. Every utterance in
+the table yielded a nonempty result. Replacing the list with sentence
+hints alone lost “не” on the recorded “Дверьми не хлопай”. A second
+reading with the list preserved it while the verb was still wrong. The
+score threshold was chosen on these 138 examples before measuring the
+revised policy separately on 60 other synthesized inputs.
+
+Small still missed “не” on the synthesized “Не рискуй” and “Дверьми не
+хлопай”. Their scores were 0.801 and 0.825. The first reading can be
+confidently wrong. A single human recording with a negation cannot
+establish accuracy across Russian speakers or physical microphones.
+
+
 ## Continuous speech
 
 Add `--long` to [check_dialogue.py](check_dialogue.py) to read all 20

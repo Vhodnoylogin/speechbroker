@@ -147,12 +147,11 @@ def measure_client(worker, welcome, folder):
 def negation_edits(reference, heard):
     """Check the positions of both Russian markers and separately measure spelling."""
     from audiolab.calibrate import wer, words
-
-    def positions(tokens):
-        return [(i, word) for i, word in enumerate(tokens) if word in ("не", "нет")]
+    from dialogue_examples import marker_positions
 
     target, actual = words(reference), words(heard)
-    check(positions(target) and positions(actual) == positions(target), "Missing, added or displaced negation")
+    expected = marker_positions(reference)
+    check(expected and marker_positions(heard) == expected, "Missing, added or displaced negation")
     edits = round(wer(reference, heard) * len(target))
     check(len(actual) == len(target) and edits <= 1, "Too little context remained around the negation")
     return edits

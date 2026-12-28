@@ -160,14 +160,14 @@ def paths(args):
     }
 
 
-def start_child(place, parent_pid=None, model_id='whisper-ru'):
+def start_child(place, parent_pid=None, model_id='whisper-ru', *, threads=0):
     line = [place['exe'],
             '--model-id', model_id,
             '--weights', place['weights'],
             '--library', place['library'],
             '--device', 'cpu',
             '--beam-size', '5',
-            '--threads', '0',
+            '--threads', str(threads),
             '--language', 'ru',
             '--max-samples', '320000']
     if parent_pid is not None:
