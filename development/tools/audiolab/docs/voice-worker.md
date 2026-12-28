@@ -124,6 +124,12 @@ to return `incomplete` and silence to return `no_speech`. It checks that
 the worker rejects the original 22.05 kHz files before using Audiolab's
 reader to resample them in a temporary directory. Source WAVs remain unchanged.
 
+Add `--padded` to `check_voice_offline.py` to repeat every labeled take
+with 400 and 1600 ms of digital silence. The test checks each decision
+and the full duration of accepted WAVs through v1. It also checks the
+acoustic boundary directly with 1 to 160 trailing zeros. These extra
+examples are excluded from the word error rate.
+
 The report separates recordings from synthesis. It counts exact matches
 with Audiolab's case and punctuation normalization. Word error rate (WER)
 is the sum of word edits divided by the sum of reference word counts.
@@ -253,6 +259,12 @@ before the end, the worker checks for 40 ms of sustained energy above the
 local background at the cut. This heuristic can miss a quiet onset or reject
 a new noise burst. Blank trailing fragments do not enter the completeness
 estimate. A malformed model segment fails the whole request.
+
+Trailing digital zeros can hide an interrupted word. The cut check also
+looks at the last 10 ms before the padding, ignoring a constant DC offset
+in that window. The decoder receives the original waveform and the client
+retains its full duration. A hard noise gate can also make a finished
+phrase end abruptly.
 
 Timed words must reproduce the decoder's segment text after normalizing
 whitespace. A mismatch such as a missing negation returns `model_error`

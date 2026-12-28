@@ -357,6 +357,46 @@ class Audio(unittest.TestCase):
                 self.assertEqual(reply["text"], "Нет. Повтори.")
                 self.assertEqual(reply["audioMs"], 2000)
 
+    def test_digital_padding_does_not_complete_a_cut_word(self):
+        tone = .04 * np.sin(2 * np.pi * np.arange(1600) / 80)
+        for length, padding in ((870, 400), (1030, 1600), (1700, 400)):
+            with self.subTest(length=length, padding=padding):
+                pcm = np.zeros((length + padding) * 16, dtype="float32")
+                pcm[16 * (length - 100):16 * length] = tone
+                path = self.root / f"padded-{length}.wav"
+                voice.write_pcm(path, pcm)
+                self.expect_error("incomplete", "transcribe", wav=str(path))
+
+    def test_fading_speech_keeps_its_full_duration_with_zero_padding(self):
+        pcm = np.zeros(40000, dtype="float32")
+        signal = np.arange(14400)
+        pcm[:14400] = .04 * np.sin(2 * np.pi * signal / 80) * (1 - signal / len(signal))
+        voice.write_pcm(self.wav, pcm)
+        reply = self.call("transcribe", wav=str(self.wav))["result"]
+        self.assertEqual((reply["endMs"], reply["audioMs"]), (870, 2500))
+
+    def test_quiet_word_cannot_be_hidden_by_less_than_one_block_of_padding(self):
+        # RMS 139 in PCM16. A partial final block filled with zeros can
+        # average below the 120 threshold even while speech is in progress.
+        word = .006 * np.sin(2 * np.pi * np.arange(1600) / 80)
+        for samples in range(1, 161):
+            self.assertTrue(voice.cut_at_end(np.pad(word, (0, samples)), (samples + 15) // 16), samples)
+
+    def test_background_after_offset_does_not_hide_a_new_onset(self):
+        answer = self.provider.recognizer.recognize.return_value
+        pcm = np.random.default_rng(7).normal(0, .006, 32000).astype("float32")
+        pcm[:14000] += .05 * np.sin(np.arange(14000) * .08)
+        for padding in (0, 1600):
+            with self.subTest(padding=padding):
+                sample = np.pad(pcm, (0, padding * 16))
+                reply = voice.transcript("clean", answer, sample, 45000)
+                self.assertEqual((reply["startMs"], reply["endMs"], reply["audioMs"]),
+                                 (45010, 45870, 47000 + padding))
+                sample[30400:32000] += .04 * np.sin(np.arange(1600) * .08)
+                with self.assertRaises(voice.VoiceError) as error:
+                    voice.transcript("cut", answer, sample, 45000)
+                self.assertEqual(error.exception.code, "incomplete")
+
     def test_whitespace_tail_cannot_change_the_last_spoken_fragment(self):
         self.call("synthesize", **self.synthesis)
         message = Fragment(40, 650, "Нет.", score=.8, ends_sentence=True)

@@ -69,6 +69,31 @@ def measure(stats, reference, text):
     stats.update(total=1, finals=int(bool(text)), exact=int(errors == 0), words=count, errors=errors)
 
 
+def padded_takes(folder, samples, takes):
+    """Add digital silence without changing the speech or its label."""
+    import numpy as np
+    from audiolab.voice import cut_at_end
+
+    for index, (path, finished) in enumerate(takes.items()):
+        with wave.open(str(samples[path][0]), "rb") as source:
+            check(source.getparams()[:3] == (1, 2, 16000), "Expected mono PCM16 at 16 kHz")
+            pcm = source.readframes(source.getnframes())
+            check(len(pcm) == 2 * source.getnframes(), "Truncated fixture " + path.stem)
+        # Test the acoustic boundary at each sample in one 10 ms block.
+        # The full worker below supplies independent decoder timestamps.
+        signal = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768
+        padded = np.pad(signal, (0, 160))
+        for count in range(1, 161):
+            cut = cut_at_end(padded[:len(signal) + count], (count + 15) // 16)
+            check(cut != finished, f"Wrong signal boundary for {path.stem} with {count} zeros")
+        for tail_ms in (400, 1600):
+            variant = folder / f"pad-{index}-{tail_ms}.wav"
+            with wave.open(str(variant), "wb") as target:
+                target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                target.writeframes(pcm + bytes(32 * tail_ms))
+            yield variant, path.stem, finished, (len(pcm) + 31) // 32 + tail_ms
+
+
 def exercise(args, folder):
     jobs = []
 
@@ -86,17 +111,21 @@ def exercise(args, folder):
         target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         target.writeframes(bytes(32000))
     quiet = request("transcribe", wav=str(silence))
-    takes = labeled_takes() if args.takes or args.corpus else {}
+    takes = labeled_takes() if args.takes or args.corpus or args.padded else {}
     samples = (prepare_corpus(LAB / "takes", folder) if args.corpus
                else {p: (p, None, None) for p in takes})
     check(takes.keys() <= samples.keys(), "Missing labeled takes")
     rejected = [request("transcribe", wav=str(p)) for p, (wav, _, _) in samples.items() if p != wav]
     cases = {request("transcribe", wav=str(wav)): (p, source, reference)
              for p, (wav, source, reference) in samples.items()}
+    padded = {}
+    if args.padded:
+        for wav, name, finished, duration in padded_takes(folder, samples, takes):
+            padded[request("transcribe", wav=str(wav))] = name, finished, duration
     wire = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in jobs).encode("utf-8")
     result = subprocess.run([sys.executable, "-IB", "-X", "utf8", str(LAB / "voice_worker.py"),
                              "--config", str(args.config.resolve())], cwd=folder, input=wire,
-                            stdout=subprocess.PIPE, timeout=180 + 20 * len(samples), check=True)
+                            stdout=subprocess.PIPE, timeout=180 + 20 * (len(samples) + len(padded)), check=True)
     rows = [json.loads(raw) for raw in result.stdout.splitlines()]
     check(len(rows) == len(jobs), "Unexpected number of protocol lines")
     for i, row in enumerate(rows):
@@ -137,6 +166,18 @@ def exercise(args, folder):
     failure(quiet, "no_speech")
     for i in rejected:
         failure(i, "invalid_request")
+    for i, (name, finished, duration) in padded.items():
+        try:
+            if finished:
+                check(utterance(i)["audioMs"] == duration, "Lost padded duration")
+            else:
+                failure(i, "incomplete")
+        except RuntimeError as error:
+            raise RuntimeError(f"Padded {name} ({duration} ms): {error}") from error
+    if padded:
+        finished_count = sum(finished for _, finished, _ in padded.values())
+        print(f"PASS {160 * len(takes)} acoustic boundaries and zero padding through v1, "
+              f"{finished_count} finished, {len(padded) - finished_count} cut")
     totals = {}
     silence_count = 0
     for i, (path, source, reference) in cases.items():
@@ -285,10 +326,11 @@ def main():
     parser.add_argument("--voice", default="ru_RU-irina-medium")
     parser.add_argument("--takes", action="store_true", help="Also check the labeled Audiolab WAVs")
     parser.add_argument("--corpus", action="store_true", help="Measure all Audiolab takes (includes --takes)")
+    parser.add_argument("--padded", action="store_true", help="Repeat labeled WAVs with 400 and 1600 ms of zeros")
     parser.add_argument("--loopback", action="store_true", help="Also simulate live endpoints in memory")
     parser.add_argument("--lease-probe", type=Path, help="Voice Adapter voice-capture-control.exe (implies --loopback)")
     args = parser.parse_args()
-    if args.corpus:
+    if args.corpus or args.padded:
         sys.path.insert(0, str(LAB))
     with tempfile.TemporaryDirectory() as temp:
         exercise(args, Path(temp))

@@ -109,3 +109,22 @@ The missing negation, zero word probability and missing word timestamps
 are simulated decoder cases. Neither model produced them on this set.
 In the zero-probability test the completeness estimate for
 “Да.” falls from 0.8 to 0.4. With no probability it stays at 0.8.
+
+## Digital silence after a cut
+
+The recordings in `calibration.json` include 16 finished phrases and
+six interruptions when combined with the filename labels. Appending 400
+or 1600 ms of zero samples to the interrupted recordings used to produce
+12 partial finals on Small and 12 on Turbo.
+
+Use `check_voice_offline.py --corpus --padded`. The first check probes
+the signal at every padding length from 1 to 160 samples. The second
+runs every labeled recording with both long pauses through the local
+worker. Only this second check runs ASR. These variants are generated
+in the test directory and discarded.
+
+The direct check matched all 3,520 labels, including 960 interruptions.
+At the protocol boundary Small accepted all 32 complete variants with
+their full durations and refused all 12 interruptions. A recording
+with a noise gate may resemble an abrupt cut. These signal checks
+cannot establish the player's intent.

@@ -146,7 +146,18 @@ def cut_at_end(pcm, after_ms):
     import numpy as np
 
     block = RATE // 100
-    if float(np.sqrt(np.mean(pcm[-block:] ** 2))) * 32768 < 120:
+    level = np.sqrt(np.mean(pcm[-block:] ** 2))
+    if pcm[-1] == 0:
+        # Digital padding can hide a cut. Move only the test boundary,
+        # leaving the model input, timestamps and reported duration intact.
+        padding = int(np.argmax(pcm[::-1] != 0))
+        if not padding:
+            return False
+        pcm = pcm[:-padding]
+        after_ms -= (padding * 1000 + RATE - 1) // RATE
+        # A steady DC level switching to zero is not a voiced onset.
+        level = max(level, np.std(pcm[-block:]))
+    if float(level) * 32768 < 120:
         return False
     if after_ms < 200:
         # A word aligned to the cut can acquire invented punctuation.
