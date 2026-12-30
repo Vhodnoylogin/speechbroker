@@ -50,11 +50,23 @@ packaged separately.
 
 The script compares generated localization headers with the source tree,
 verifies archive CRCs and writes SHA256SUMS.txt. Review the final contents
-for local paths, including file names compiled into binaries. The MSVC
-preview used `/d1trimfile` with the absolute SDK root. A clean extraction
-of Native Source should build using only its BUILD.md and the toolchain.
+for local paths, including file names compiled into binaries. Follow the
+[MSVC instructions](preview-build.md) for both CommonLib and the plugins.
+A clean extraction of Native Source should build using only its BUILD.md
+and the toolchain.
 Check the three extracted DLLs with the
 [offline preflight](../bridge/src/test/autotest/README.md). Before a release,
 install those exact archives and their dependencies from scratch and check
 SE and VR separately. A successful source rebuild or WAV run only verifies
 the corresponding offline path.
+
+The 2026-12-30 UTC rebuild of the private source preview (SHA-256 prefix
+`2944e2896af7`) ran in a separate directory with VS 2026, MSVC 19.51
+and the bundled dependency sources. All 35 CTest cases passed.
+The three DLLs exported the expected SKSE names and imported the same
+DLL names as the archived builds. Without trimming, the three DLLs
+contained absolute paths to the build machine's CommonLib sources.
+With trimming, the code sections of the adapter, the model plugin and
+the child matched their packaged counterparts. In the core DLL, 17
+bytes of the code section differed in references to data. This comparison
+does not establish whole-file identity or game compatibility.

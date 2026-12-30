@@ -43,24 +43,43 @@ and `EXCEPTIONS.md`. The standalone child uses the vendored whisper.cpp
 b5130 headers and loads its CPU backend at runtime. The source distribution
 uses relative SDK paths under development. No installed copy of MO2 is needed.
 
+MSVC embeds the source file name in some CommonLib diagnostics. To keep the
+local machine's directories out of those messages, the preview was built
+with `/d1trimfile:` set to the absolute parent of `commonlib`. The following
+example uses the extracted `upstream` directory with MSVC 19.51. Set the
+option before compiling the library and plugins in a fresh build directory.
+Ninja can reuse objects when only the compiler environment changes.
+
 ```powershell
 $flags = @('-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
     '-DBUILD_TESTING=ON','-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
     "-DCMAKE_PREFIX_PATH=$prefix","-DSPEECHBROKER_COMMONLIB_DIR=$here/upstream/commonlib",
     '-DCOMMONLIB_ENABLE_IPO=OFF')
-foreach ($part in 'bridge','adapter-voice','model-whisper-ru','model-whisper-ru/child') {
-    $dest = Join-Path $out (Split-Path $part -Leaf)
-    cmake -S "development/$part" -B $dest @flags
-    if ($LASTEXITCODE) { throw "Cannot configure $part" }
-    cmake --build $dest --parallel 4
-    if ($LASTEXITCODE) { throw "Cannot build $part" }
-    ctest --test-dir $dest --output-on-failure
-    if ($LASTEXITCODE) { throw "Tests failed in $part" }
-    if ($part -eq 'bridge') {
-        $flags += "-DSPEECHBROKER_COMMONLIB_LIBRARY=$dest/commonlib/CommonLibSSE.lib"
+$previousCL = $env:_CL_
+try {
+    $trim = (Resolve-Path -LiteralPath "$here/upstream").Path
+    $env:_CL_ = ($previousCL + ' /d1trimfile:"' + $trim + '"').Trim()
+    foreach ($part in 'bridge','adapter-voice','model-whisper-ru','model-whisper-ru/child') {
+        $dest = Join-Path $out (Split-Path $part -Leaf)
+        cmake -S "development/$part" -B $dest @flags
+        if ($LASTEXITCODE) { throw "Cannot configure $part" }
+        cmake --build $dest --parallel 4
+        if ($LASTEXITCODE) { throw "Cannot build $part" }
+        ctest --test-dir $dest --output-on-failure
+        if ($LASTEXITCODE) { throw "Tests failed in $part" }
+        if ($part -eq 'bridge') {
+            $flags += "-DSPEECHBROKER_COMMONLIB_LIBRARY=$dest/commonlib/CommonLibSSE.lib"
+        }
     }
+} finally {
+    $env:_CL_ = $previousCL
 }
 ```
+
+The adapter and model read their SDK headers from the source bundle. The
+model DLL has no separate CTest suite. Its child runs the protocol and
+prompt checks. Review the binaries for local paths before distribution.
+Trimming diagnostics alone does not guarantee byte-identical binaries.
 
 Compile both UTF-8 BOM files in `development/bridge/papyrus` with the Creation
 Kit Papyrus compiler, `TESV_Papyrus_Flags.flg`, matching game and SKSE script
