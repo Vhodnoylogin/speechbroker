@@ -63,8 +63,9 @@ namespace SpeechBroker
 		std::vector<BidRecord> survivors;
 		const auto heard = SubscriptionRegistry::ForVocabulary(_utterance);
 		for (const auto& bid : _utterance.bids) {
-			if (!bid.phrase.empty() && (heard.text.empty() ||
-				    Text::Normalize(bid.phrase).negations != heard.negations)) {
+			const auto declared = Text::Normalize(bid.phrase);
+			if (!bid.phrase.empty() && (heard.text.empty() || declared.negations != heard.negations ||
+				    Text::AmbiguousNe(heard, declared, bid.pairedNe))) {
 				// A refinement may have added, removed or moved a negation
 				// since the bid. A manual bid has no phrase to recheck.
 				a_result.denied[bid.ns] = Loc::Get("$SPEECHBROKER_REASON_OTHER_COMMAND");

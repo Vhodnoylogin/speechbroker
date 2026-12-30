@@ -18,6 +18,7 @@ namespace SpeechBroker
 		std::string phrase;
 		float       score{ 0.0f };
 		float       margin{ 0.0f };
+		std::vector<std::size_t> pairedNe;  // retain the declaration for a possible refinement
 
 		// How confidently a subscriber would bid on an utterance heard with such a
 		// score. The product of two different quantities: how well the utterance was
@@ -67,6 +68,7 @@ namespace SpeechBroker
 	{
 		std::string    text;        // as the mod declared it - this is what goes back out
 		Text::Normalized normalized;
+		std::vector<std::size_t> pairedNe;
 	};
 
 	// Who is subscribed to what and which phrases they declared. The vocabularies

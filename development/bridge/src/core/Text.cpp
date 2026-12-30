@@ -80,8 +80,11 @@ namespace SpeechBroker
 		       a_point == 0x2026;
 	}
 
-	Text::Normalized Text::Normalize(const std::string& a_text)
+	Text::Normalized Text::Normalize(const std::string& a_text, PairKey* a_pair)
 	{
+		if (a_pair) {
+			*a_pair = {};
+		}
 		Normalized result;
 		auto& out = result.text;
 		std::size_t start = 0;
@@ -90,12 +93,22 @@ namespace SpeechBroker
 			if (start == out.size()) {
 				return;
 			}
-			auto word = std::u32string_view(out).substr(start);
+			const auto token = std::u32string_view(out).substr(start);
+			auto word = token;
 			if (word.ends_with(U'\u0301')) {  // Optional written stress.
 				word.remove_suffix(1);
 			}
 			if (word == U"не" || word == U"нет") {
 				result.negations.emplace_back(index, word == U"не" ? Negation::Ne : Negation::Net);
+			}
+			if (a_pair && word != U"не") {
+				if (!a_pair->words.empty()) {
+					a_pair->words += U' ';
+				}
+				a_pair->words += token;
+				if (result.negations.empty()) {
+					a_pair->beforeNe += token.size();
+				}
 			}
 			++index;
 		};
@@ -137,6 +150,41 @@ namespace SpeechBroker
 			return 1.0f;
 		}
 
+		const auto distance = static_cast<float>(Distance(a_left, a_right));
+		const auto longest = static_cast<float>(std::max(a_left.size(), a_right.size()));
+		return std::max(0.0f, 1.0f - distance / longest);
+	}
+
+	bool Text::AmbiguousNe(const Normalized& a_heard, const Normalized& a_phrase,
+		const std::vector<std::size_t>& a_positions)
+	{
+		// Only consider one or two extra letters in an existing word.
+		// An additional word such as "мне" is not a fused marker.
+		if (a_positions.empty() || !a_heard.negations.empty() || !a_phrase.negations.empty() ||
+		    a_heard.text.size() <= a_phrase.text.size() || a_heard.text.size() > a_phrase.text.size() + 2 ||
+		    std::count(a_heard.text.begin(), a_heard.text.end(), U' ') !=
+		        std::count(a_phrase.text.begin(), a_phrase.text.end(), U' ')) {
+			return false;
+		}
+		auto heard = a_heard.text;
+		auto positive = a_phrase.text;
+		std::erase(heard, U' ');
+		std::erase(positive, U' ');
+		const auto edits = Distance(heard, positive);
+		for (const auto position : a_positions) {
+			auto negative = positive;
+			negative.insert(position, U"не");
+			// The opposite is only a veto. It never competes for a
+			// score, changes a margin or supplies a word to the player.
+			if (Distance(heard, negative) <= edits) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::size_t Text::Distance(const std::u32string& a_left, const std::u32string& a_right)
+	{
 		std::vector<std::size_t> previous(a_right.size() + 1);
 		std::vector<std::size_t> current(a_right.size() + 1);
 		for (std::size_t j = 0; j <= a_right.size(); ++j) {
@@ -152,8 +200,6 @@ namespace SpeechBroker
 			previous.swap(current);
 		}
 
-		const auto distance = static_cast<float>(previous[a_right.size()]);
-		const auto longest = static_cast<float>(std::max(a_left.size(), a_right.size()));
-		return std::max(0.0f, 1.0f - distance / longest);
+		return previous[a_right.size()];
 	}
 }

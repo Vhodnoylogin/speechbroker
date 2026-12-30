@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -29,6 +30,9 @@ namespace SpeechBroker
 		// with equal confidence - the utterance is ambiguous; two understood THE SAME
 		// thing - an argument about whose command it is. They cannot be settled alike.
 		std::string  phrase;
+		// Snapshot the paired forms when placing the bid. The subscriber
+		// may replace its vocabulary before the final recognition arrives.
+		std::vector<std::size_t> pairedNe;
 	};
 
 	// An utterance lives in the game under a number of its own: an event brings

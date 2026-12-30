@@ -76,16 +76,58 @@ int main()
 	check("Дверьми НЕ хлопай!", "Дверьми не хлопай", 1.0f, 1.0f);
 	check("Дверьми хлопай!", "", 0.0f, 0.0f);
 
-	// Decoder outputs with a fused marker. Seeing a conflicting alternative
-	// must withhold even a close positive match. Never add a guessed word.
+	// Decoder outputs with a fused marker. The declared pair is ambiguous
+	// even without a conflicting alternative. Never add a guessed word.
 	registry.SetVocabulary(ns, { "Дверьми хлопай", "Дверьми не хлопай" });
 	for (const auto* text : { "Дверь мини-хлопой.", "Двери мини-хлопой.", "Двери мини-хлопай.",
 			 "дверьмени, хлопай" }) {
 		check(text, "", 0.0f, 0.0f, { { "Дверьми не хлопай.", 0.2f } });
+		check(text, "", 0.0f, 0.0f);
 	}
 	check("Дверьми не хвапать", "Дверьми не хлопай", 0.77f, 0.78f);
 	registry.SetVocabulary(ns, { "Рискуй", "Не рискуй" });
 	check("Мирискуй.", "", 0.0f, 0.0f, { { "Не рискуй.", 0.2f } });
+	check("Мирискуй.", "", 0.0f, 0.0f);
+	check("Нерискуй.", "", 0.0f, 0.0f);
+	check("Рискуй!", "Рискуй", 1.0f, 1.0f);
+	check("Не рискуй!", "Не рискуй", 1.0f, 1.0f);
+	check("Рискую.", "Рискуй", 0.83f, 0.84f);
+	registry.SetVocabulary(ns, { "Пока не иди за мной", "Пока иди за мной" });
+	check("ПОКО НИДИ ЗА МНОЙ", "", 0.0f, 0.0f);
+	check("Пока неиди за мной", "", 0.0f, 0.0f);
+	check("Покане иди за мной", "", 0.0f, 0.0f);
+	check("Пока иди за мной", "Пока иди за мной", 1.0f, 1.0f);
+	check("Пока не иди за мной", "Пока не иди за мной", 1.0f, 1.0f);
+	check("Пока иди за мною", "Пока иди за мной", 0.93f, 0.94f);
+
+	// An undeclared negative, a different command or an extra word
+	// cannot by itself suppress the subscriber's positive match.
+	registry.SetVocabulary(ns, { "Рискуй" });
+	check("Мирискуй", "Рискуй", 0.75f, 0.75f);
+	registry.SetVocabulary(ns, { "Рискуй", "Нет, рискуй", "Не прыгай", "Не рискуй не надо" });
+	check("Мирискуй", "Рискуй", 0.75f, 0.75f);
+	registry.SetVocabulary(ns, { "НЕ\u0301,рискуй!", "Рискуй", "Не рискуй" });
+	check("Мирискуй", "", 0.0f, 0.0f);
+	check("Рискуй", "Рискуй", 1.0f, 1.0f);
+	registry.SetVocabulary(ns, { "Не закрой дверь", "Закрой дверь" });
+	for (const auto* text : { "Мне закрой дверь", "Небо закрой дверь", "Нету закрой дверь",
+			 "Закрой дверь мне", "Недалеко закрой дверь", "Закрой дверцу" }) {
+		check(text, "Закрой дверь", 0.50f, 0.99f);
+	}
+	registry.SetVocabulary(ns, { "Не иди домой", "Иди домой", "Иди не домой" });
+	check("Неиди домой", "", 0.0f, 0.0f);
+	check("Иди недомой", "", 0.0f, 0.0f);
+	registry.SetVocabulary(ns, { "Иди домой", "Иди не домой", "Иди домой сейчас" });
+	check("Иди недомой", "", 0.0f, 0.0f);  // no second choice on ambiguity
+	registry.SetVocabulary(ns, { "Иди домой", "Иди не домой", "Иди недомой" });
+	SpeechBroker::Utterance explicitPhrase;
+	explicitPhrase.text = "Иди недомой";
+	explicitPhrase.topic = "world";
+	const auto exact = registry.Match(ns, explicitPhrase);
+	if (exact.phrase != explicitPhrase.text || exact.score != 1.0f) {
+		std::fprintf(stderr, "Exact declaration suppressed by a different pair\n");
+		++failures;
+	}
 
 	// Keep the pre-existing folding of punctuation outside Russian negations.
 	registry.SetVocabulary(ns, { "don't re-enter" });
@@ -100,9 +142,28 @@ int main()
 			++failures;
 		}
 	};
+	// Subscribers share the decoder vocabulary but make separate decisions.
+	// Only the one that declared both readings has a reason to abstain.
+	const std::string other = "Separate";
+	registry.Subscribe(other, { "world" });
+	registry.SetVocabulary(ns, { "Рискуй" });
+	registry.SetVocabulary(other, { "Не рискуй", "Рискуй" });
+	SpeechBroker::Utterance fused;
+	fused.topic = "world";
+	fused.text = "Мирискуй";
+	const auto independent = registry.Audience(fused);
+	expect(independent.size() == 1 && independent.front().ns == ns &&
+	       independent.front().match.phrase == "Рискуй" && independent.front().match.score == 0.75f &&
+	       registry.Match(other, fused).phrase.empty(), "shared a pair across subscribers");
+	registry.SetVocabulary(other, { "Рискуй" });
+	expect(registry.Audience(fused).size() == 2 && registry.Match(other, fused).pairedNe.empty(),
+		"replacing the vocabulary left a stale pair");
+	registry.Unsubscribe(other);
+
 	registry.SetVocabulary(ns, { "Закрывай дверь", "Не закрывай дверь" });
 	const auto revise = [&](const std::string& first, const std::string& final,
-		                     bool shouldWin, std::vector<SpeechBroker::Alternative> alternatives = {}) {
+		                     bool shouldWin, std::vector<SpeechBroker::Alternative> alternatives = {},
+		                     bool clearBeforeFinal = false) {
 		SpeechBroker::Utterance initial;
 		initial.text = first;
 		initial.adapterRegistration = 37;
@@ -110,7 +171,10 @@ int main()
 		initial.score = 1.0f;
 		const auto id = store.Add(initial);
 		const auto match = registry.Match(ns, *store.Find(id));
-		expect(match.score == 1.0f && store.AddBid(id, { ns, 1.0f, 0, true, match.phrase }), "first bid");
+		expect(match.score == 1.0f && store.AddBid(id, { ns, 1.0f, 0, true, match.phrase, match.pairedNe }), "first bid");
+		if (clearBeforeFinal) {
+			registry.ClearVocabulary(ns);
+		}
 		const auto before = store.Find(id);
 		auto corrected = *before;
 		corrected.text = final;
@@ -140,6 +204,12 @@ int main()
 	// alternative corrects it. Withdraw the bid made on the first text.
 	registry.SetVocabulary(ns, { "Пока иди за мной", "Пока не иди за мной" });
 	revise("Пока иди за мной", "ПОКО НИДИ ЗА МНОЙ", false, { { "Пока не иди за мной.", 0.2f } });
+	revise("Пока иди за мной", "Пока иди за мною", true);
+	revise("Пока иди за мной", "ПОКО НИДИ ЗА МНОЙ", false, {}, true);
+	registry.SetVocabulary(ns, { "Рискуй", "Не рискуй" });
+	revise("Рискуй", "Мирискуй.", false);
+	registry.SetVocabulary(ns, { "Рискуй" });
+	revise("Рискуй", "Мирискуй.", true);
 	registry.SetVocabulary(ns, { "Закрывай дверь", "Не закрывай дверь" });
 
 	SpeechBroker::Utterance item;

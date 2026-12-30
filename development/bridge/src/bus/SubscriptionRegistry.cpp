@@ -65,8 +65,28 @@ namespace SpeechBroker
 	{
 		std::vector<Phrase> prepared;
 		prepared.reserve(a_phrases.size());
+		std::vector<Text::PairKey> keys(a_phrases.size());
+		std::unordered_map<std::u32string, std::vector<std::size_t>> negatives;
 		for (auto& phrase : a_phrases) {
-			prepared.push_back(Phrase{ phrase, Text::Normalize(phrase) });
+			auto& key = keys[prepared.size()];
+			auto normalized = Text::Normalize(phrase, &key);
+			if (normalized.negations.size() == 1 && normalized.negations.front().second == Text::Negation::Ne) {
+				auto& positions = negatives[key.words];
+				if (std::find(positions.begin(), positions.end(), key.beforeNe) == positions.end()) {
+					positions.push_back(key.beforeNe);
+				}
+			}
+			prepared.push_back(Phrase{ std::move(phrase), std::move(normalized), {} });
+		}
+		// Pair only within this registration. A different subscriber's
+		// vocabulary must not suppress commands for this one.
+		for (std::size_t i = 0; i < prepared.size(); ++i) {
+			if (prepared[i].normalized.negations.empty()) {
+				const auto found = negatives.find(keys[i].words);
+				if (found != negatives.end()) {
+					prepared[i].pairedNe = found->second;
+				}
+			}
 		}
 
 		std::scoped_lock lock(_mutex);
@@ -83,6 +103,7 @@ namespace SpeechBroker
 		const Text::Normalized& a_text)
 	{
 		VocabularyMatch best;
+		const Phrase* selected = nullptr;
 		float           second = 0.0f;
 
 		for (const auto& phrase : a_entry.vocabulary) {
@@ -90,12 +111,18 @@ namespace SpeechBroker
 			if (score > best.score) {
 				second = best.score;
 				best.score = score;
-				best.phrase = phrase.text;
+				selected = &phrase;
 			} else if (score > second) {
 				second = score;
 			}
 		}
 
+		if (!selected || Text::AmbiguousNe(a_text, selected->normalized, selected->pairedNe)) {
+			// No fallback to a less similar command on an ambiguous reading.
+			return {};
+		}
+		best.phrase = selected->text;
+		best.pairedNe = selected->pairedNe;
 		best.margin = best.score - second;
 		return best;
 	}
