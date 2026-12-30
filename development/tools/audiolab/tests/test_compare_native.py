@@ -10,6 +10,53 @@ import compare_native as bench
 
 
 class NativeComparison(unittest.TestCase):
+    def test_quiet_onset_is_measured_after_padding_and_dither(self):
+        import numpy as np
+
+        low, high = np.full(4800, 119 / 32768), np.full(320, 120 / 32768)
+        signal = np.r_[low, high]
+        self.assertTrue(bench.quiet_lead(signal))
+        self.assertTrue(bench.quiet_lead(np.r_[np.full(321, -2 / 32768), signal]))
+        self.assertFalse(bench.quiet_lead(np.r_[np.zeros(6000), high]))
+        self.assertFalse(bench.quiet_lead(np.r_[low[320:], high, high]))
+        self.assertFalse(bench.quiet_lead(np.zeros(32000)))
+        self.assertFalse(bench.quiet_lead(np.pad(signal, (0, 32001 - len(signal)))))
+
+    def test_quiet_recordings_are_unmodified_adapter_windows_without_synthesis(self):
+        from dialogue_examples import negations
+
+        samples = list(bench.quiet_recordings())
+        self.assertGreater(len(samples), 1)
+        self.assertTrue(any(negations(ref) for _, _, ref in samples))
+        with patch.object(bench, "quiet_recordings", return_value=samples), \
+             patch.object(bench, "aligned", side_effect=AssertionError("Already aligned")), \
+             patch.object(bench, "exchange_audio", return_value=("Ответ.", 1)) as submit:
+            output = list(bench.corpus_readings(None, None, [], 320000, False, quiet=True))
+        self.assertEqual(len(output), len(samples))
+        for (kind, pcm, _), call in zip(samples, submit.call_args_list):
+            self.assertEqual(kind, "quiet")
+            self.assertTrue(bench.quiet_lead(pcm))
+            self.assertEqual(call.args[2].tobytes(), pcm.tobytes())
+
+    def test_quiet_validation_uses_reproducible_background_and_keeps_polarity(self):
+        import numpy as np
+
+        short = np.full(12 * 320, 0.25, dtype=np.float32)
+        corpus = [("negative", short, "Не уходи."), ("affirmative", short, "Уходи."),
+                  ("controls", np.tile(short, 8), "Длиннее двух секунд.")]
+        with patch.object(bench, "signals", return_value=corpus) as readings:
+            first = list(bench.quiet_validation(None))
+            second = list(bench.quiet_validation(None))
+            readings.assert_called_with(None, validation=True)
+        self.assertEqual([(kind, text) for kind, _, text in first],
+                         [("negative", "Не уходи."), ("affirmative", "Уходи.")])
+        for (_, pcm, _), (_, repeated, _) in zip(first, second):
+            self.assertTrue(bench.quiet_lead(pcm))
+            np.testing.assert_array_equal(pcm, repeated)
+            np.testing.assert_array_equal(pcm[-len(short):], short)
+            self.assertLessEqual(np.max(np.abs(pcm[:-len(short)])), 17 / 32768)
+        self.assertFalse(np.array_equal(first[0][1], first[1][1]))
+
     def test_trigger_history_and_final_end(self):
         import numpy as np
 

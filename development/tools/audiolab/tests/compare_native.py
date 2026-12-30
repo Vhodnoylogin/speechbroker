@@ -11,7 +11,7 @@ TESTS = Path(__file__).resolve().parent
 LAB = TESTS.parent
 sys.path[:0] = [str(LAB), str(TESTS)]
 from audiolab.voice import Voice
-from check_voice_offline import check
+from check_voice_offline import check, labeled_takes, references
 from compare_decoding import contrasts, measure_words, signals
 from dialogue_examples import CHECK_PAIRS, NEGATION_PAIRS
 
@@ -39,6 +39,47 @@ def aligned(pcm):
         # not evidence that the live detector would open on this audio.
         return pcm
     return frames[starts[0] + 6 - 40:np.flatnonzero(loud)[-1] + 1].reshape(-1)
+
+
+def quiet_lead(pcm):
+    """Select the native 300 ms soft-onset group without consulting the transcript."""
+    import numpy as np
+
+    if not 5120 <= len(pcm) <= 32000:
+        return False
+    audible = np.flatnonzero(np.abs(pcm) > 2 / 32768)
+    if not len(audible):
+        return False
+    signal = pcm[audible[0]:]
+    frames = signal[:len(signal) // 320 * 320].reshape(-1, 320).astype(np.float64)
+    onsets = np.flatnonzero((frames * frames).mean(axis=1) >= (120 / 32768) ** 2)
+    return bool(len(onsets) and onsets[0] >= 15)
+
+
+def quiet_recordings():
+    from audiolab.files import read_wav
+
+    labels = labeled_takes()
+    for path, kind, reference in references(LAB / "takes"):
+        if kind == "recorded" and reference and labels.get(path) is not False:
+            pcm = aligned(read_wav(path))
+            if quiet_lead(pcm):
+                yield "quiet", pcm, reference
+
+
+def quiet_validation(worker):
+    """Give held-out pairs and controls the same low-level background before speech."""
+    import numpy as np
+
+    random = np.random.default_rng(728)
+    for kind, pcm, reference in signals(worker, validation=True):
+        # 320 ms below the 120 RMS gate. Retain the natural onset and
+        # endpoint of the adapter window, including its two second limit
+        # for prompt selection. Never use the words to select the samples.
+        lead = random.integers(-17, 18, 5120).astype(np.float32) / 32768
+        samples = aligned(np.concatenate((lead, pcm)))
+        if quiet_lead(samples):
+            yield kind, samples, reference
 
 
 def read_result(reply, request_id, serial=1):
@@ -130,10 +171,12 @@ def vocabulary_frame(hints):
     return wire.frame(wire.VOCABULARY, body)
 
 
-def corpus_readings(worker, child, logs, limit, validation, *, pair_vocabulary=False):
+def corpus_readings(worker, child, logs, limit, validation, *, pair_vocabulary=False, quiet=False):
     import numpy as np
 
-    if pair_vocabulary:
+    if quiet:
+        batch = quiet_validation(worker) if validation else quiet_recordings()
+    elif pair_vocabulary:
         pairs = CHECK_PAIRS if validation else NEGATION_PAIRS
         batch = contrasts(worker, pairs, ())
     else:
@@ -150,7 +193,7 @@ def corpus_readings(worker, child, logs, limit, validation, *, pair_vocabulary=F
         if kind == "dialogue":
             # Other freshly synthesized inputs are already quantized by contrasts().
             pcm = (np.clip(pcm, -1, 1) * 32767).astype("<i2").astype(np.float32) / 32768
-        samples = np.ascontiguousarray(aligned(pcm), dtype="<f4")
+        samples = np.ascontiguousarray(pcm if quiet else aligned(pcm), dtype="<f4")
         check(0 < len(samples) <= limit, "Recording outside model limits")
         result, ms = exchange_audio(child, logs, samples, index, index, 1, True)
         yield kind, reference, result, ms
@@ -205,7 +248,7 @@ def queued_readings(child, logs, limit, vocabulary):
 
 
 def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=False,
-        inputs=False, pair_vocabulary=False):
+        inputs=False, pair_vocabulary=False, quiet=False):
     logs = []
     hello = wire.checked_hello(child, logs, model_id)
     if not pair_vocabulary:
@@ -220,7 +263,8 @@ def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=F
     elif inputs:
         readings = input_readings(child, logs, limit)
     else:
-        readings = corpus_readings(worker, child, logs, limit, validation, pair_vocabulary=pair_vocabulary)
+        readings = corpus_readings(worker, child, logs, limit, validation, pair_vocabulary=pair_vocabulary,
+                                   quiet=quiet)
     for index, (kind, reference, result, ms) in enumerate(readings):
         row = totals[kind]
         before = row["negations"] + row["shifted"]
@@ -254,6 +298,10 @@ def main():
     vocabulary.add_argument("--probe-order", action="store_true",
                             help="Use the protocol probe's order instead of the sorted demo phrases")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--quiet-recordings", action="store_true",
+                       help="Only intact recorded commands with a soft onset, no synthesis")
+    group.add_argument("--quiet-validation", action="store_true",
+                       help="Select soft onsets from held-out pairs and controls with 320 ms of background")
     group.add_argument("--validation", action="store_true",
                        help="Use only the separate 24 pairs and 12 controls")
     group.add_argument("--capture-inputs", action="store_true",
@@ -263,12 +311,14 @@ def main():
     group.add_argument("--queued-finals", action="store_true",
                        help="Check paired requests already in the native pipe")
     args = parser.parse_args()
-    if args.pair_vocabulary and (args.capture_phases or args.capture_inputs or args.queued_finals):
+    quiet = args.quiet_recordings or args.quiet_validation
+    if args.pair_vocabulary and (args.capture_phases or args.capture_inputs or args.queued_finals or quiet):
         parser.error("--pair-vocabulary requires the main or validation pairs")
     os.environ["HF_HUB_OFFLINE"] = "1"
     offsets = {"sampled": SAMPLED_OFFSETS, "all": range(320)}.get(args.capture_phases, ())
     # Piper is only needed when building the synthetic corpus.
-    worker = None if offsets or args.queued_finals or args.capture_inputs else Voice(args.config.resolve())
+    native_only = offsets or args.queued_finals or args.capture_inputs or args.quiet_recordings
+    worker = None if native_only else Voice(args.config.resolve())
     hints = wire.PROBE_VOCABULARY if args.probe_order else DEMO
     if args.without_vocabulary:
         hints = ()
@@ -280,8 +330,11 @@ def main():
         prompt = "pair"
     print(f"{model_id}, vocabulary={prompt}", flush=True)
     with wire.owned(wire.start_child(files, model_id=model_id, threads=4)) as child:
-        totals = run(worker, child, model_id, hints, validation=args.validation, phases=offsets,
-                     queued=args.queued_finals, inputs=args.capture_inputs, pair_vocabulary=args.pair_vocabulary)
+        totals = run(worker, child, model_id, hints, validation=args.validation or args.quiet_validation,
+                     phases=offsets,
+                     queued=args.queued_finals, inputs=args.capture_inputs, pair_vocabulary=args.pair_vocabulary,
+                     quiet=quiet)
+    check(totals, "No inputs in the selected comparison")
     totals["combined"] = sum(totals.values(), Counter())
     for name, row in totals.items():
         pair = f", {row['opposite']} exact opposite" if name in ("affirmative", "negative") else ""
