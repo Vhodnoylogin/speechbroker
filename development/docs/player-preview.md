@@ -1,0 +1,76 @@
+# Speech Broker 0.1.0 preview
+
+Speech Broker routes a spoken phrase to compatible Skyrim mods. A subscriber
+defines the phrases it understands and the actions it can take. Without one,
+you can install the framework but there will be no gameplay commands.
+
+## Choose the files
+
+Use separate entries in your mod manager. The archives start at the Data level.
+
+1. **01 Core** includes SpeechBroker.esp, the quest, two Papyrus scripts and
+   SpeechBroker.dll. Enable the plugin.
+2. **02 Voice Adapter** adds microphone input. It requires the core.
+3. **03 Whisper RU** adds Russian recognition for the voice adapter. It starts
+   local helper processes and uses the x64 CPU build of whisper.cpp b5130.
+4. Install your subscriber according to its own instructions.
+
+Use SKSE and Address Library for SKSE Plugins for Skyrim Special Edition.
+For VR, use SKSEVR and VR Address Library for SKSEVR. Match your executable
+version. The preview targets SE 1.7.104 and VR 1.4.15 on 64-bit Windows.
+Install the Microsoft Visual C++ x64 runtime if missing. SKSE Menu Framework
+is optional for the in-game controls. The menus and logs support English
+and Russian. The supplied speech models expect spoken Russian.
+
+The SDKs and native sources are for developers. Leave them outside active
+game profiles. The separate Python voice worker is for external clients
+such as Skyrim Autotest. The in-game plugins do not require it.
+
+## Check the microphone before launching
+
+When enabled, the adapter can open a microphone automatically. The default
+device selection can fall back to the Windows default input. Check
+`ears.capture.device` in
+`SKSE/Plugins/speechbroker/adapters/voice/speechbroker-voice.json`.
+For a profile that should not listen, set `adapters.listen` to `false` in
+`SKSE/Plugins/speechbroker/speechbroker.json` before launching through SKSE.
+
+To release the microphone in game, select **SpeechBroker → Recognition →
+Pause speech recognition**. Wait for the endpoint to close before another
+application uses audio. If the external worker was already using audio,
+pause and resume after it finishes. The bridge and adapter omit recognized
+text from their logs by default. Subscribers control their own logging.
+
+## Verify Whisper RU
+
+Check the winning files in your mod manager under
+`SKSE/Plugins/speechbroker/models/whisper-ru/`. The child directory contains
+`SpeechBrokerWhisperChild.exe`, `whisper.dll`, `ggml.dll` and the matching
+GGML libraries. Keep them together. A CPU backend runs on the processor
+even when the model settings request CUDA.
+
+Each of the following directories needs one GGML binary and the included
+`SHA256SUMS`. If both binaries are present you can skip downloading models.
+If using the small download without weights, place the following original
+files in the indicated folders, preserving their names.
+
+| Folder | File |
+| --- | --- |
+| `weights/whisper-ru-small/` | [ggml-small.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin) |
+| `weights/whisper-ru-turbo/` | [ggml-large-v3-turbo.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo.bin) |
+
+Keep `requireSums` enabled. If verification fails, compare the file's SHA-256
+with the supplied checksum and replace the incorrect download. A CTranslate2
+`model.bin` or a Git LFS pointer will not work. Use real folders and files.
+
+## First test
+
+Launch through SKSE. Try a harmless phrase supported by your subscriber.
+If nothing responds, check the winning plugins, microphone selection, pause
+state and model files. A command can also be withheld when mods disagree or
+the recognition is uncertain. Very short replies and quiet negations can
+be misheard. Always require separate confirmation for irreversible actions.
+
+This preview has not completed clean installation testing in both editions.
+For credits and license texts, see the files beside this guide. Matching
+native sources are in the Native Source download on the same mod page.
