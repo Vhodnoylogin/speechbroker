@@ -136,6 +136,18 @@ These checks cover callback removal, replacement, reentry, exception isolation,
 concurrent unregistration and the shared packet snapshot. Their maintained source
 is `src/test/market-lifecycle.cpp`. They do not launch Skyrim or install files.
 
+To check [paired Russian commands](contract/speechbroker-papyrus.md), build
+`speechbroker-host`, then run the following from this directory. Use the
+actual path to the host executable for your generator.
+
+    python -IB -X utf8 ../tools/audiolab/tests/check_bridge_pairs.py build/tests/Release/speechbroker-host.exe
+
+The host declares both sides of 56 pairs for one subscriber. It checks
+the phrase, bid count and winner for 112 exact utterances. Another 84
+inputs join `не` to a neighbouring word. They must retain the input text
+and produce no bid. The test removes its temporary scenario and report.
+It exercises the bridge with text and does not measure recognition quality.
+
 ## The layout
 
     contract/       the public contract: the ABI, the in-game API, the space of keys
