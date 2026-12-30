@@ -180,6 +180,12 @@ to compare 32 affirmative and negative pairs, or `--validation` for a
 separate set. [Test notes](../tests/README.md#decoding-comparison)
 explain lost, inserted and displaced markers and direct reversals.
 
+For synthetic readiness and stop replies, run
+`tests/check_short_replies.py --config <profile>`. It groups identical
+PCM16 inputs before scoring and uses the memory capture backend.
+See [short replies](../tests/README.md#short-answers-to-a-spoken-prompt-2026-12-30-utc)
+for ambiguous pairs and separate results for “Стоп” and “Топ”.
+
 For the full client path, add `--negation` to the `check_dialogue.py`
 command above. It sends a human and a synthesized prohibition, checks
 the position of “не” and varies silence around the recording. Use

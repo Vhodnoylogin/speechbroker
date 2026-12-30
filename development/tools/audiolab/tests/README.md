@@ -4,6 +4,46 @@ See [worker setup and commands](../docs/voice-worker.md). Use the isolated
 worker and a disposable directory outside Git. No test here needs a game,
 microphone, speakers, a cloud service or a real conversation.
 
+## Short answers to a spoken prompt, 2026-12-30 UTC
+
+Run `tests/check_short_replies.py --config <profile>` with the Audiolab
+interpreter. The diagnostic uses the configured voice, 16 kHz PCM16, the
+44.1 kHz memory input from the client test and the normal live decoder.
+It never opens an endpoint. It prints synthetic references and results
+only. Use `check_voice_turn.py --all` to verify the full Autotest exchange.
+
+With Piper 1.7.0, Irina Medium and deterministic synthesis, 32 spellings
+produced 30 distinct PCM buffers. The pairs “Готов.” / “Готовь.” and
+“Не готов.” / “Не готовь.” each had identical samples. Piper produced the
+same final consonant in each pair. Specifying a soft consonant in raw
+phonemes changed the waveform but did not reliably separate the short
+answers. A decoder prompted with candidate commands also changed the
+control “Готовь.” to “Готов.”. The worker leaves those words as decoded.
+
+The comparison counts each signal once. It excludes conflicting reference
+words from exact matches but still checks any shared “не” or “нет”. A
+refusal counts separately. With four CPU threads and the same 30 signals,
+Small and Turbo each had 23 of 28 unambiguous word sequences correct,
+no refusals and no missing or added negation markers. Word comparisons
+ignore case and punctuation, so they cannot establish whether “Снять?”
+was a question or an instruction.
+
+| Synthetic reply | Small | Turbo |
+|---|---|---|
+| Готова. | Готово! | Готово. |
+| Не готова. | Не готова. | Не готово. |
+| Снять! | Снятие! | Снять |
+| Снять? | Чинять! | Снятия. |
+| Стоп. | Топ. | Супь. |
+| Стоп! | ТОП | ТОП |
+| Топ. | Топ. | Топ. |
+
+Both models preserved “Я готов”, “Я готова”, “Я не готов”, “Я не готова”,
+“Сделай скриншот”, “Не снимай”, “Снять не надо”, “Отмена” and “Подожди”.
+Prefer full replies in examples. Keep “Топ” as ordinary text. These tests
+use a single synthetic voice. See the separate recording and native
+checks below for failures that are absent from this set.
+
 ## CPU comparison, 2026-12-27 UTC
 
 The 45 local [takes](../takes) include 34 recorded speech examples, four
