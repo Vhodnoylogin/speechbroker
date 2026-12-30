@@ -46,10 +46,15 @@ namespace
 		return result;
 	}
 
-	bool AllPasses(const Voice::Models::Reputation::Numbers& report, std::size_t turns)
+	bool AllPasses(const Voice::Models::Reputation::Numbers& report, std::size_t turns, bool turbo)
 	{
 		const std::lock_guard lock(passLock);
 		if (report.calls != accepted.size()) {
+			return false;
+		}
+		// Turbo starts on the accurate roster. With at most four turns the
+		// replay cannot reach the five calls needed to reclassify it.
+		if (turbo && (accepted.size() != turns || report.measuredClass != Voice::Models::Speed::Accurate)) {
 			return false;
 		}
 		std::size_t at = 0;
@@ -60,7 +65,7 @@ namespace
 					return false;
 				}
 				++at;
-			} else if (i != 4 || report.measuredClass != Voice::Models::Speed::Accurate) {
+			} else if (!turbo && (i != 4 || report.measuredClass != Voice::Models::Speed::Accurate)) {
 				return false;
 			}
 			if (at >= accepted.size() || !accepted[at].final || accepted[at].turn != turn ||
@@ -103,16 +108,23 @@ namespace
 
 int main(int argc, char** argv)
 {
-	const std::string_view mode = argc == 8 ? argv[7] : "";
+	const bool turbo = argc > 7 && std::string_view(argv[7]) == "--turbo";
+	int next = turbo ? 8 : 7;
+	const bool automatic = argc > next && std::string_view(argv[next]) == "--auto-threads";
+	if (automatic) {
+		++next;
+	}
+	const std::string_view mode = argc == next + 1 ? argv[next] : "";
 	const bool paired = mode == "--paired-negation";
 	const bool negative = mode == "--negation" || paired;
 	const bool radio = mode == "--radio" || negative;
-	if (argc != 7 && !radio && mode != "--twice") {
-		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS [--twice|--radio|--negation|--paired-negation]\n",
+	if (argc != next && !radio && mode != "--twice") {
+		std::fputs("Usage: voice-whisper-replay ROOT CHILD LIBRARY WEIGHTS WAV BUDGET_MS "
+			"[--turbo] [--auto-threads] [--twice|--radio|--negation|--paired-negation]\n",
 			stderr);
 		return 2;
 	}
-	const std::size_t expected = paired ? 4 : negative ? 3 : argc == 8 ? 2 : 1;
+	const std::size_t expected = paired ? 4 : negative ? 3 : argc == next + 1 ? 2 : 1;
 	const auto root = fs::canonical(argv[1]);
 	const auto relative = [&](const fs::path& path) {
 		const auto rel = fs::canonical(path).lexically_relative(root);
@@ -122,19 +134,19 @@ int main(int argc, char** argv)
 		return rel.string();
 	};
 	WhisperRu::ModelSettings model;
-	model.id = "whisper-ru-small";
-	model.name = "Whisper small, Russian";
-	model.declaredClass = "fast";
+	model.id = turbo ? "whisper-ru-turbo" : "whisper-ru-small";
+	model.name = turbo ? "Whisper large-v3-turbo, Russian" : "Whisper small, Russian";
+	model.declaredClass = turbo ? "accurate" : "fast";
 	model.budgetMs = std::stoi(argv[6]);
 	if (model.budgetMs < 1 || model.budgetMs > 30000) {
 		return 2;
 	}
-	model.source = root / "whisper-ru-small.json";
+	model.source = root / (turbo ? "whisper-ru.json" : "whisper-ru-small.json");
 	model.child.exec = relative(argv[2]);
 	model.child.library = relative(argv[3]);
 	model.weightsRelative = relative(argv[4]);
 	model.child.device = "cpu";
-	model.child.threads = 4;
+	model.child.threads = automatic ? 0 : 4;
 	model.requireSums = true;
 
 	Voice::Loc::Load({}, "english");
@@ -199,7 +211,7 @@ int main(int argc, char** argv)
 		if (report.failures || report.timeouts || report.dropped) {
 			break;
 		}
-		if (AllPasses(report, expected) && host.Listening()->Numbers().captured * 2 + 44 >= bytes) {
+		if (AllPasses(report, expected, turbo) && host.Listening()->Numbers().captured * 2 + 44 >= bytes) {
 			const std::lock_guard lock(results->lock);
 			if (results->slices.size() >= expected) {
 				break;
@@ -213,9 +225,13 @@ int main(int argc, char** argv)
 	std::printf("calls=%llu timeouts=%llu dropped=%llu p50=%d p90=%d probeText=%llu pieces=%zu\n",
 		report.calls, report.timeouts, report.dropped, report.latencyP50, report.latencyP90,
 		report.silenceInventions, results->slices.size());
-	std::printf("passes=%llu finalOnlyAfterMeasurement=%d\n",
-		static_cast<unsigned long long>(capture.passes), report.measuredClass == Voice::Models::Speed::Accurate);
-	if (!AllPasses(report, expected) || report.failures || report.timeouts || report.dropped ||
+	std::printf("passes=%llu finalOnlyAfterMeasurement=%d finalOnlyAtStart=%d\n",
+		static_cast<unsigned long long>(capture.passes), !turbo && report.measuredClass == Voice::Models::Speed::Accurate,
+		turbo);
+	std::printf("model=%s threads=%d budgetMs=%d captured=%llu lost=%llu turns=%llu failures=%llu\n",
+		model.id.c_str(), model.child.threads, model.budgetMs, capture.captured, capture.lost, capture.turns,
+		report.failures);
+	if (!AllPasses(report, expected, turbo) || report.failures || report.timeouts || report.dropped ||
 		capture.turns != expected || capture.lost || capture.passes != 2 * expected ||
 		capture.captured * 2 + 44 != bytes || results->slices.size() != expected) {
 		return 1;
@@ -244,6 +260,9 @@ int main(int argc, char** argv)
 				return 6;
 			}
 			std::printf("recordedMarker=preserved exactVerb=%d\n", verb == "хлопай");
+			if (turbo && verb != "хлопай") {
+				return 6;
+			}
 			continue;
 		}
 		const auto* phrase = negative && i + 2 == expected ? "не закрывай дверь" :

@@ -749,6 +749,71 @@ positions. Only the lossless identical pair reused the interim. See
 [the SE and VR results](../../../bridge/src/test/autotest/README.md#sub-millisecond-onset-regression-on-2026-12-28-utc)
 for two of the previously failing offsets on the actual adapter.
 
+## Native Turbo with quiet onsets
+
+Use the [native comparison](#native-small-comparison) with the
+`whisper-ru-turbo` GGML directory. Run each of these options separately.
+
+| Option | What it measures |
+|---|---|
+| `--capture-inputs` | Original recording, leading zeros, adapter endpoint and both changes |
+| `--capture-phases sampled` | Independent interim and final at 26 sample offsets with a timing check |
+| `--quiet-recordings` | Intact human recordings selected by the energy gate, without synthesis |
+| `--quiet-validation` | The separate command pairs and controls with a reproducible quiet lead |
+
+Repeat the first two with `--probe-order` to change the order of the
+same hints. The last option needs the Piper configuration. It prepends
+320 ms of uniform background from −17 to 17 PCM16 units (seed 728) before
+forming the adapter window. Both corpus options select by signal before
+looking at the reference words. They count every nonzero sample against
+the two-second limit, including dither.
+
+On 2026-12-30 UTC the preview child `3119be89bea6` lost “не” in all
+four inputs with the sorted demo hints. Closing the list alone retained
+the marker at 26 sampled offsets in that order but still lost it at five
+offsets in probe order. Aligning to a 10 ms hop as in Small also lost
+markers. Disabling hints introduced an extra negation on another recording.
+
+With child `957969d235fa`, Turbo closed the list and skipped only the
+initial exact zeros for a short quiet onset. Each order returned all
+three words of “Дверьми не хлопай” on 4/4 inputs, 26/26 interim and 26/26
+final reads. Both timestamp edges used the original clock. These are
+placements of one recording. The test used four CPU threads, beam size 5,
+runtime DLL `b7bb4ba92bd3` and Turbo weights `1fc70f774d38` (SHA-256
+prefixes). It does not exercise adapter deadlines or physical devices.
+
+With the sorted hints the same Turbo child gave these results. All the
+recordings were nonempty. The quiet set is a subset of the original
+recordings. Only one human reference contained a negation.
+
+| Input | Exact | Word edits | Missing, added or shifted markers |
+|---|---:|---:|---:|
+| Human, quiet onset | 14/16 | 3/30 | 0 |
+| Held-out affirmative, quiet onset | 21/21 | 0/46 | 0 |
+| Held-out negative, quiet onset | 18/19 | 1/59 | 0 |
+| Held-out controls, quiet onset | 9/9 | 0/29 | 0 |
+
+The same child with Small and the sorted demo still lost the marker on
+the first three isolated inputs. On the adapter window, all 52 sampled
+reads kept “не” in place but missed the verb. The 20 queued replies
+kept their markers and only the identical pair reused an answer.
+
+### Rejected CPU shortcut
+
+An isolated b5130 Turbo trial shortened `whisper_full_params.audio_ctx`
+to 192, 256, 320, 384 or 512. Each setting repeated at least one of
+the four test phrases. The 192 and 320 settings also lost “не” on the
+human recording. Asking for a single segment at 384 still repeated
+the synthesized prohibition and radio check.
+
+With 384, normal segmentation and a terminating period on the sorted
+demo list even for clear onsets, the same four inputs matched. The
+broader check rejected the change. With automatic CPU threads it
+matched just 11/16 quiet recordings and 42/49 quiet validation inputs.
+One question became an imperative and one negative phrase was repeated,
+including the negation. These were direct child comparisons. No
+adapter deadline was applied. Keep the full decoder context.
+
 ## Continuous speech
 
 Add `--long` to [check_dialogue.py](check_dialogue.py) to read all 20

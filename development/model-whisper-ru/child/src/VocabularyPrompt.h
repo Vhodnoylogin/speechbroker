@@ -4,22 +4,25 @@
 
 #include <chrono>
 #include <cmath>
+#include <span>
 #include <string_view>
 
 namespace WhisperRu::Child
 {
 	// Whisper continues a prompt as if it were already spoken. A list
 	// ending in a bare verb can change an imperative into a statement.
-	// Keep both renderings of the same vocabulary, never the player's audio.
+	// Keep only the renderings of the vocabulary, never the player's audio.
 	struct VocabularyPrompt
 	{
 		std::string list;
 		std::string sentences;
+		std::string closedList;
 
 		void Set(const Recogniser::Options& options, const std::vector<std::string>& phrases)
 		{
 			list.clear();
 			sentences.clear();
+			closedList.clear();
 			const bool split = options.language == "ru" && options.modelId == "whisper-ru-small";
 			for (const auto& phrase : phrases) {
 				if (phrase.empty()) {
@@ -36,20 +39,56 @@ namespace WhisperRu::Child
 			if (sentences == list) {
 				sentences.clear();
 			}
+			// Turbo can continue an unterminated list across a quiet
+			// onset and miss a short word. Keep every hint in order,
+			// including its case. Only mark the end of the list.
+			if (options.language == "ru" && options.modelId == "whisper-ru-turbo") {
+				const auto last = list.find_last_not_of(" \t\r\n");
+				if (last != std::string::npos && std::string_view(",;:").find(list[last]) == std::string_view::npos) {
+					closedList = list;
+					if (!Terminated(std::string_view(list).substr(0, last + 1))) {
+						closedList.insert(last + 1, 1, '.');
+					}
+				}
+			}
 		}
 
 		const std::string& First() const { return sentences.empty() ? list : sentences; }
 
-		// At 16 kHz the start of a short command can be much quieter
-		// than the stressed syllable. Keep the list on the first pass
-		// in this case, even on hosts too slow for a review. Measure
-		// from the first non-dither sample, never trim or change the PCM.
-		bool SoftLead(const std::vector<float>& samples) const
+		struct Selection
+		{
+			const std::string& text;
+			std::size_t skip;
+			bool allowReview;
+		};
+
+		Selection Select(const std::vector<float>& samples) const
+		{
+			// Only Turbo measures a short utterance after its digital
+			// padding. A one-sample change in the prefix must not change
+			// the decision at two seconds, or trim the first quiet word.
+			const auto zeros = closedList.empty() ? 0 : DigitalLead(samples);
+			if (!SoftLead(std::span(samples).subspan(zeros))) {
+				return { First(), 0, !sentences.empty() };
+			}
+			// Keeping whole hops helps Small. Turbo instead needs the
+			// same start for every placement of the same quiet syllable.
+			if (!closedList.empty()) {
+				return { closedList, zeros, false };
+			}
+			return { list, AlignedStart(samples), false };
+		}
+
+		// At 16 kHz the first word can be quieter than the stressed
+		// syllable. Ignore dither only for the energy measurement.
+		// Select may skip exact zeros but keeps every nonzero sample.
+		bool SoftLead(std::span<const float> samples) const
 		{
 			constexpr std::size_t frame = 320;  // 20 ms
 			constexpr std::size_t lead = 15 * frame;
 			constexpr double floor = 120.0 / 32768.0;
-			if (sentences.empty() || samples.size() < lead + frame || samples.size() > 32000) {
+			if ((sentences.empty() && closedList.empty()) ||
+			    samples.size() < lead + frame || samples.size() > 32000) {
 				return false;
 			}
 			std::size_t offset = 0;
@@ -69,18 +108,22 @@ namespace WhisperRu::Child
 			return false;
 		}
 
-		// Moving the same quiet command by a few samples can change
-		// Whisper's mel frames enough to lose a word. Leave complete
-		// hops of digital silence and preserve every nonzero sample,
-		// including dither below the SoftLead measurement threshold.
+		// Small needs complete hops of digital silence. Moving a quiet
+		// command by a few samples can otherwise change the mel frames
+		// enough to lose a word.
 		static constexpr std::size_t hop = 160;  // 10 ms at 16 kHz
 		static std::size_t AlignedStart(const std::vector<float>& samples)
+		{
+			return DigitalLead(samples) % hop;
+		}
+
+		static std::size_t DigitalLead(const std::vector<float>& samples)
 		{
 			std::size_t zeros = 0;
 			while (zeros < samples.size() && samples[zeros] == 0.0f) {
 				++zeros;
 			}
-			return zeros == samples.size() ? 0 : zeros % hop;
+			return zeros == samples.size() ? 0 : zeros;
 		}
 
 		bool Review(const std::vector<Piece>& pieces, std::chrono::milliseconds elapsed,
@@ -97,6 +140,12 @@ namespace WhisperRu::Child
 		}
 
 	private:
+		static bool Terminated(std::string_view text)
+		{
+			return std::string_view(".!?").find(text.back()) != std::string_view::npos ||
+			       text.ends_with("…");
+		}
+
 		void AppendSentence(const std::string& phrase)
 		{
 			const auto start = phrase.find_first_not_of(" \t\r\n");
@@ -120,8 +169,7 @@ namespace WhisperRu::Child
 			} else {
 				sentences += text;
 			}
-			if (std::string_view(".!?").find(text.back()) == std::string_view::npos &&
-			    !text.ends_with("…")) {
+			if (!Terminated(text)) {
 				sentences += '.';
 			}
 		}

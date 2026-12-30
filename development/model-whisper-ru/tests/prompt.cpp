@@ -41,6 +41,9 @@ int main()
 		padded[320 + shift] = -unit;
 		const auto skip = prompt.AlignedStart(padded);
 		check(prompt.SoftLead(padded), "leading zeros hid soft speech");
+		const auto first = prompt.Select(padded);
+		check(first.text == prompt.list && first.skip == skip && !first.allowReview,
+			"Small must keep the quiet list and align the first hop");
 		check(skip == shift % 160 && (320 + shift - skip) % 160 == 0,
 			"initial sample not aligned to the mel hop");
 		check(padded[320 + shift] == -unit, "lost the first nonzero sample");
@@ -50,6 +53,8 @@ int main()
 	early.erase(early.begin() + 321, early.begin() + 641);
 	early.resize(16000);
 	check(!prompt.SoftLead(early), "digital padding counted as a quiet syllable");
+	check(prompt.Select(early).text == prompt.sentences && prompt.Select(early).allowReview,
+		"Small lost its standard sentence pass");
 	quiet.resize(32000);
 	check(prompt.SoftLead(quiet), "two second boundary");
 	quiet.push_back(0.0f);
@@ -80,10 +85,54 @@ int main()
 	check(prompt.First().empty() && prompt.list.empty() && !prompt.Review(heard, 10ms, 0),
 		"vocabulary reset left stale words");
 
+	options.modelId = "whisper-ru-turbo";
+	prompt.Set(options, input);
+	const auto original = prompt.list;
+	auto padded = quiet;
+	padded.resize(29000);
+	padded.insert(padded.begin(), 117, 0.0f);
+	const auto turbo = prompt.Select(padded);
+	check(turbo.text == "закрой дверь, проверка связи, что вокруг." && turbo.skip == 117 &&
+	      !turbo.allowReview && !prompt.Review(heard, 1ms, 0), "Turbo needs a closed list on the original clock");
+	check(prompt.Select(quiet).text == original + "." && prompt.list == original, "changed the original list");
+	check(prompt.Select(early).text == original && prompt.Select({}).text == original &&
+	      prompt.Select(std::vector<float>(16000)).text == original, "changed ordinary or silent Turbo input");
+	auto boundary = quiet;
+	boundary.insert(boundary.begin(), 5120, 0.0f);
+	for (std::size_t shift = 0; shift < 320; ++shift) {
+		const auto selection = prompt.Select(boundary);
+		check(selection.skip == 5120 + shift && boundary[selection.skip] == -2 * unit &&
+		      selection.text == original + "." && !selection.allowReview,
+			"Turbo changed the two second boundary or skipped nonzero samples");
+		boundary.insert(boundary.begin(), 0.0f);
+	}
+	boundary.push_back(unit);
+	check(prompt.Select(boundary).text == original && prompt.Select(boundary).skip == 0,
+		"changed a long utterance");
+	check(prompt.Select(std::vector<float>(32000, 0.0f)).skip == 0, "Turbo skipped an entire silent input");
+	prompt.Set(options, { "Тихо", "ещё ИМЯ  " });
+	check(prompt.Select(quiet).text == "Тихо, ещё ИМЯ.  ", "changed case, order or spacing");
+	for (const char* phrase : { "готов.", "стой!", "здесь?", "жди…  " }) {
+		prompt.Set(options, { phrase });
+		check(prompt.Select(padded).text == phrase && prompt.Select(padded).skip == 117,
+			"changed the punctuation of a closed list");
+	}
+	for (const char* phrase : { "раз,", "два:", "три;", "", " \t" }) {
+		prompt.Set(options, { phrase });
+		check(prompt.Select(quiet).text == phrase && prompt.Select(padded).skip == 0,
+			"added punctuation to an empty or punctuated list");
+	}
+	prompt.Set(options, input);
+	prompt.Set(options, {});
+	check(prompt.Select(quiet).text.empty() && !prompt.SoftLead(quiet), "Turbo retained a stale prompt");
+	options.language = "en";
+	prompt.Set(options, input);
+	check(!prompt.SoftLead(quiet) && prompt.Select(quiet).text == original, "changed non-Russian Turbo");
+	options.language = "ru";
 	options.modelId = "whisper-ru";
 	prompt.Set(options, input);
 	check(!prompt.SoftLead(quiet) && prompt.First() == prompt.list &&
-	      !prompt.Review(heard, 1ms, 0), "changed Turbo");
+	      !prompt.Review(heard, 1ms, 0), "changed an unrelated model");
 	options.modelId = "whisper-ru-small";
 	options.language = "en";
 	prompt.Set(options, input);

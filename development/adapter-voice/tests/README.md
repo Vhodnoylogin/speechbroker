@@ -105,7 +105,7 @@ third and still requires a full match. The four independent messages
 must use eight capture passes with no timeouts or dropped samples.
 
 The replay counts accepted requests separately from capture passes.
-After five latency samples a measured slow model leaves the interim
+For Small, after five latency samples a measured slow model leaves the interim
 roster, so only the final request may reach it for turn four. The probe
 records the accepted turn IDs and serials. It requires both requests for
 each earlier turn, the fourth final, and an exact match against completed
@@ -114,7 +114,7 @@ can receive the complete preceding interim result under its own ID. A
 completed request does not necessarily mean an extra inference. The shim
 still measures time from submission. No audio is saved by the probe.
 
-The CPU profile declares an 8 s budget. Once the adapter has five latency
+The Small CPU profile declares an 8 s budget. Once the adapter has five latency
 samples it uses the measured p90, with a bounded reserve when a slow
 model alone must produce the final. The `voice-solo-final` test covers
 a 3103 ms measured p90 and an 8000 ms declaration. The independent final
@@ -122,6 +122,56 @@ gets 4103 ms, while interim and shared waits stay at 3103 ms. Under changing
 CPU load a later request can still time out within 8 s. Keep this failure separate from a wrong
 transcription. In particular a missing fourth publication is a failed
 replay even when the adapter published both earlier prohibitions.
+
+## Comparing CPU profiles
+
+For a separate Turbo run, point `$weights` at the verified directory with
+`ggml-large-v3-turbo.bin` and `SHA256SUMS`. Put `--turbo` after the budget
+and before the optional scenario switch. For example, from the working
+directory containing the four-turn input, run
+
+    & $exe $root $child $library $weights 'input/speech-test.wav' 30000 --turbo --paired-negation
+
+This uses one model registered as accurate from the start. In four turns
+it must receive exactly four finals with serial 2, no interims, and return
+the full recorded phrase “Дверьми не хлопай” including the verb. The
+eight capture passes and all sample, timeout and publication checks still
+apply. The 30 s diagnostic budget allows slow local inference. This
+single-model test leaves player settings and the two-model setup untouched.
+
+The replay defaults to four CPU threads. Add `--auto-threads` before
+the scenario to pass the player's automatic thread setting (0) to the
+child. The child chooses up to eight. For example, to check Turbo with
+its 2500 ms declaration and the adapter's normal startup allowance, use
+
+    & $exe $root $child $library $weights 'input/speech-test.wav' 2500 --turbo --auto-threads --paired-negation
+
+### CPU checks on 2026-12-30 (UTC)
+
+The same paced 16 kHz input (`e58edf9f0c30`, SHA-256 prefix) used 5 s
+of lead-in, phase 21, and Irina for “Не закрывай дверь” and “Проверка
+связи”. The first two turns were recordings. With the child
+`957969d235fa` and the b5130 CPU runtime, separate runs gave the
+following latencies in milliseconds from model submission, including
+any queue wait. Each completed run delivered all 534,274 samples in
+eight passes without drops. The startup probe elicited text on silence,
+which the adapter kept out of the conversation.
+
+| Model | Threads | Budget (ms) | Door | Recorded prohibition | Synthesized prohibition | Radio |
+|---|---|---:|---:|---:|---:|---:|
+| Small | auto | 8000 | 1336 | 1328 | 1363 | 1313 |
+| Turbo | 4 | 30000 | 13245 | 17658 | 22634 | 24109 |
+| Turbo | auto | 30000 | 6605 | 6828 | 6612 | 6760 |
+
+Small kept “не” but wrote “хвапать” for “хлопай”. Turbo matched all
+four normalized phrases with both thread settings. At 2500 ms plus
+1000 ms startup allowance, both Turbo runs timed out on turn one,
+produced no piece and failed the test. Under concurrent CPU inference
+even a 30 s four-thread replay missed its fourth deadline. These figures
+apply to this machine and these individual models. Recheck the actual
+profile under game load before relying on it for live commands.
+
+## Earlier two-turn measurements
 
 On 2026-12-27 (UTC) the mixed recording with SHA-256 prefix `e675dd792ded`
 delivered all 1,084,580 samples in four passes. The model reported
@@ -140,6 +190,8 @@ all 1,087,488 samples, two turns, four passes and no dropped requests or
 timeouts. The two winning latencies were 2214 and 2278 ms. The process
 exited normally. This result covers the native adapter and model path
 outside Skyrim.
+
+## Shutdown
 
 For teardown regressions, repeat both checks with a fresh process each time.
 Successful recognition alone is insufficient. Confirm a normal process
