@@ -178,10 +178,66 @@ the command selected by this subscriber, not the accuracy of each word.
 | Turbo | pair | 4 | 0 | 0 |
 
 The Small demo reading with only the leading padding was “Две ремени
-хвапой.”. Before checking for a split word this produced a positive
+хвапой.” Before checking for a split word this produced a positive
 award. The same reading now produces no bid. In the complete adapter
 window Small retained “не” but still misheard the verb. The test has no
 game deadlines. Both exact controls passed in every run.
+
+### Synthesized command pairs
+
+To check both directions, set `$config` to an Audiolab JSON profile with a
+local Piper voice. Keep the native paths above and run both sets for each
+weight directory.
+
+    foreach ($set in 'main', 'validation') {
+        & $python -IB -X utf8 ../tools/audiolab/tests/check_bridge_recording.py $hostExe --child $child --library $dll --weights $weights --synthesized $set --config $config
+        if ($LASTEXITCODE) { throw "Failed $set with $weights" }
+    }
+
+One subscriber declares just the current pair. Whisper gets the same two
+sorted hints for both readings. The test passes the original transcript
+to the bridge, then checks bids against the known spoken reference.
+An exact transcript matches every word, ignoring case and punctuation.
+The bridge can award the correct command despite a spelling error. For a
+missing, extra or displaced “не” or a punctuation-only result, the check
+requires zero bids. Even a losing bid for the opposite command fails it.
+
+On 2026-12-30 UTC the development host `b010d6e23788` and child
+`a1d5edbafc8f` ran these tests with Piper Irina Medium, b5130 CPU
+and automatic thread selection. The same build repeated the four
+[recorded checks](#paired-recording-results) with identical decisions.
+All identifiers here are SHA-256 prefixes.
+
+| Model | Set | Exact words | Affirmative awards | Negative awards | No bid | Opposite bids |
+|---|---|---:|---:|---:|---:|---:|
+| Small | main | 58/64 | 32/32 | 30/32 | 2 | 0 |
+| Small | validation | 47/48 | 24/24 | 23/24 | 1 | 0 |
+| Turbo | main | 62/64 | 32/32 | 31/32 | 1 | 0 |
+| Turbo | validation | 48/48 | 24/24 | 24/24 | 0 | 0 |
+
+Each model heard the same 112 synthetic utterances from one voice.
+These tests omit game deadlines, microphones and speaker acoustics.
+
+If Whisper turns a negative into its exact affirmative, a text subscriber
+cannot tell the two inputs apart. The recording test can detect this
+because it knows what was spoken. Ask for confirmation before acting on
+a command with serious consequences.
+
+In a separate diagnostic, we reversed the two outputs of
+[`contrasts`](../tools/audiolab/tests/compare_decoding.py) within each
+of four difficult pairs, keeping the sorted hints unchanged. With the
+negative first, all eight affirmatives and four negatives across the two
+models won the correct command. These four negative readings drew no bid.
+
+| Spoken negative | Model | Unedited transcript |
+|---|---|---|
+| Не рискуй. | Small | Мирискуй. |
+| Пока не иди за мной. | Small | ПОКО НИДИ ЗА МНОЙ |
+| Он мне не доверяет. | Small | `.` |
+| Дверьми не хлопай. | Turbo | двери мини хлопай |
+
+The last line used synthetic speech. Turbo kept the marker on the
+human recording of that sentence in all eight windows and hint combinations.
 
 ## The layout
 

@@ -40,6 +40,48 @@ class BridgeRecording(unittest.TestCase):
             with self.subTest(result=result), self.assertRaises(RuntimeError):
                 verify(header + bid + f"    won       : {result}\n", expected)
 
+    def test_paired_context_is_identical_for_both_readings(self):
+        pairs = [("Рискуй.", "Не рискуй."), ("Закрывай дверь.", "Не закрывай дверь."),
+                 ("Он мне доверяет.", "Он мне не доверяет.")]
+        readings = [
+            ("affirmative", pairs[0][0], "Рискуй!", 10), ("negative", pairs[0][1], "Мирискуй.", 10),
+            ("affirmative", pairs[1][0], "Закрывай дверь", 10),
+            ("negative", pairs[1][1], "Не закрывай дверь!", 10),
+            ("affirmative", pairs[2][0], "Он мне доверяет.", 10), ("negative", pairs[2][1], ".", 10),
+        ]
+        with patch.object(recording, "run_host") as host:
+            result = recording.verify_pairs("host", pairs, readings)
+        self.assertEqual(result, {"exact": 4, "affirmative": 3, "negative": 1, "abstained": 2})
+        self.assertEqual(len(host.call_args_list), len(pairs))
+        self.assertEqual(host.call_args_list[0].args,
+                         ("host", ("рискуй", "не рискуй"), [("Рискуй!", "рискуй"), ("Мирискуй.", None)]))
+        self.assertEqual(host.call_args_list[-1].args[2][-1], (".", None))
+
+    def test_paired_check_requires_distinct_ordered_inputs(self):
+        readings = [("affirmative", self.yes, self.yes, 10), ("negative", self.no, self.no, 10)]
+        with patch.object(recording, "run_host"):
+            for rows in (readings[:1], readings[::-1], readings[:1] + [("negative", self.yes, self.no, 10)],
+                         readings[:1] + [("negative", self.no, "", 10)]):
+                with self.subTest(rows=rows), self.assertRaises(RuntimeError):
+                    recording.verify_pairs("host", [recording.PAIR], rows)
+
+    def test_exact_reversal_never_counts_as_a_correct_command(self):
+        # Two identical transcripts are indistinguishable to the subscriber.
+        # The test still has the original references and must flag the second bid.
+        pair = ("Рискуй.", "Не рискуй.")
+        readings = [("affirmative", pair[0], pair[0], 10), ("negative", pair[1], pair[0], 10)]
+        report = "".join(
+            f"utterance {i}: 'Рискуй.'\n    bids      : 1\n"
+            "        test.pairs  1.00  cheap  phrase 'рискуй'\n    won       : test.pairs\n"
+            for i in (1, 2))
+
+        def replay(host, declared, expected):
+            verify(report, expected)
+
+        with patch.object(recording, "run_host", replay), self.assertRaisesRegex(
+                RuntimeError, "1 unexpected decisions"):
+            recording.verify_pairs("host", [pair], readings)
+
 
 if __name__ == "__main__":
     unittest.main()
