@@ -158,11 +158,8 @@ namespace WhisperRu::Child
 	private:
 		void SetAlternatives(const std::vector<std::string>& phrases)
 		{
-			// Turbo can copy the longer form of a pair when it ends
-			// a comma-separated prompt. Offer the longer phrases first,
-			// with a pause after each alternative. Leaving the last
-			// one open also encourages joining two words across "не".
-			// Never use a transcript to choose a preferred form.
+			// Prefer longer hints first so the longer form of a pair
+			// cannot end the prompt. Never rank hints by a transcript.
 			std::vector<std::string_view> hints;
 			for (const auto& phrase : phrases) {
 				const auto first = phrase.find_first_not_of(" \t\r\n");
@@ -177,13 +174,23 @@ namespace WhisperRu::Child
 			std::stable_sort(hints.begin(), hints.end(), [](auto a, auto b) {
 				return std::count(a.begin(), a.end(), ' ') > std::count(b.begin(), b.end(), ' ');
 			});
-			for (const auto phrase : hints) {
+			// Pauses helped preserve "не" in short pairs and improved
+			// wording through the 12-hint check. Long chains of pauses
+			// made Turbo repeat neighbouring commands. Use one sentence
+			// for a larger vocabulary. Neither form discards hints.
+			constexpr std::size_t separatePauses = 12;
+			for (std::size_t i = 0; i < hints.size(); ++i) {
+				const auto phrase = hints[i];
 				if (!alternatives.empty()) {
 					alternatives += ' ';
 				}
 				alternatives += phrase;
 				if (!Terminated(phrase) && std::string_view(",;:").find(phrase.back()) == std::string_view::npos) {
-					alternatives += "...";
+					if (hints.size() <= separatePauses) {
+						alternatives += "...";
+					} else {
+						alternatives += i + 1 == hints.size() ? '.' : ',';
+					}
 				}
 			}
 		}

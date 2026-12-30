@@ -109,11 +109,20 @@ decoder skips just those zeros and restores their duration to both ends
 of every fragment. A one-sample shift in a padded recording should not
 change the first sample presented to Turbo.
 
-For this single read the child closes the comma list with a period, keeping
-the order, case and spacing of the hints. A list ending in `.`, `!`, `?` or
-`…` keeps its punctuation. Empty lists and lists ending in a comma, colon
-or semicolon retain their original input and prompt. Other onsets use
-the existing path. See the [offline comparison](../../tools/audiolab/tests/README.md#native-turbo-with-quiet-onsets)
+With at least two nonblank hints on CPU, Turbo puts phrases with more
+spaces first. Ties keep their incoming order. The same prompt applies
+to clear and quiet onsets. It separates up to twelve options with pauses
+(`...`). Larger vocabularies use commas with a final period because long
+chains of pauses caused the model to repeat neighbouring commands. The
+formatter keeps existing terminal punctuation and never changes the
+recognized text. The shim still applies the configured `promptPhrases`
+limit before the list reaches the child.
+
+For one CPU hint or for GPU inference, the quiet-onset path closes the
+original comma list with a period, preserving order, case and spacing.
+Lists ending in `.`, `!`, `?` or `…` keep their punctuation. Empty lists
+and lists ending in a comma, colon or semicolon retain the original
+input and prompt. See the [offline comparison](../../tools/audiolab/tests/README.md#native-turbo-with-quiet-onsets)
 for the measured scope and remaining errors.
 
 ## What is here
