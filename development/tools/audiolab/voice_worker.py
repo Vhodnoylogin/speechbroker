@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))  # python -I, never import from the host's cwd
 
-from audiolab.voice import Voice, VoiceError, check_time, is_local
+from audiolab.voice import MAX_SECONDS, RATE, Voice, VoiceError, check_time, is_local
 
 MAX_LINE = 65536
 REQUEST_FIELDS = {"version", "id", "op", "timeoutMs", "args"}
@@ -30,6 +30,20 @@ def reject_constant(_):
 
 def failure(key, code, message):
     return {"version": 1, "id": key, "ok": False, "error": {"code": code, "message": message}}
+
+
+def discard_result(reply, code, message):
+    """Even a late or oversized transcript cannot undo confirmed playback."""
+    result = reply.get("result")
+    played = result.get("playback") if isinstance(result, dict) else None
+    if (isinstance(played, dict) and set(played) == {"played", "outputId", "audioMs", "sampleRate"}
+            and played["played"] is True and played["sampleRate"] == RATE
+            and type(played["audioMs"]) is int and 0 < played["audioMs"] <= MAX_SECONDS * 1000
+            and isinstance(played["outputId"], str) and 0 < len(played["outputId"]) <= 96
+            and played["outputId"].isprintable()):
+        return {**reply, "result": {"playback": played,
+                                    "listenError": {"code": code, "message": message}}}
+    return failure(reply["id"], code, message)
 
 
 def handle(raw, voice, used):
@@ -55,13 +69,17 @@ def handle(raw, voice, used):
     deadline = started + request["timeoutMs"] / 1000
     try:
         result = voice.perform(key, request["op"], request["args"], deadline)
-        check_time(deadline)
-        return {"version": 1, "id": key, "ok": True, "result": result}
     except VoiceError as error:
         return failure(key, error.code, str(error))
     except Exception:
         # Do not leak paths, transcripts or exception text on the protocol stream.
         return failure(key, "internal_error", "Voice operation failed")
+    reply = {"version": 1, "id": key, "ok": True, "result": result}
+    try:
+        check_time(deadline)
+    except VoiceError as exc:
+        return discard_result(reply, exc.code, str(exc))
+    return reply
 
 
 def serve(reader, writer, voice):
@@ -78,7 +96,8 @@ def serve(reader, writer, voice):
             if len(line) >= MAX_LINE:
                 raise ValueError()
         except (ValueError, TypeError, RecursionError):
-            line = json.dumps(failure(reply["id"], "internal_error", "Invalid or oversized result")).encode()
+            fallback = discard_result(reply, "internal_error", "Invalid or oversized result")
+            line = json.dumps(fallback, allow_nan=False).encode()
         writer.write(line + b"\n")
         writer.flush()
 

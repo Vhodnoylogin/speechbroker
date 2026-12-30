@@ -245,7 +245,9 @@ def native_owner(executable, worker, fake, voice):
             check(owner.stdout.readline().strip() == b"ready", "Native audio reservation unavailable")
             with patch.object(worker, "load_asr") as load, patch.object(worker, "render") as render:
                 for op, fields in (("listen", dict(inputId="mic", maxMs=1000)),
-                                   ("speak", dict(outputId="out", voice=voice, text=PHRASE))):
+                                     ("speak", dict(outputId="out", voice=voice, text=PHRASE)),
+                                     ("speakListen", dict(outputId="out", voice=voice, text=PHRASE,
+                                                          inputId="mic", maxMs=1000, echoGuardMs=250))):
                     try:
                         worker.perform("reserved-" + op, op, fields, time.monotonic() + 5)
                     except VoiceError as error:

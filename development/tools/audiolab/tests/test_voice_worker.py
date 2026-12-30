@@ -72,6 +72,7 @@ class Protocol(unittest.TestCase):
         self.assertIn("config", data["result"]["issues"])
         self.assertFalse(data["result"]["tts"])
         self.assertFalse(data["result"]["asr"])
+        self.assertIs(data["result"]["speakListen"], True)
 
     def test_bad_line_keeps_framing(self):
         provider = Mock()
@@ -120,6 +121,22 @@ class Protocol(unittest.TestCase):
             self.assertNotIn("result", row)
         self.assertTrue(rows[-1]["result"]["asr"])
 
+    def test_only_a_bounded_receipt_survives_a_late_or_oversized_transcript(self):
+        provider = Mock()
+        playback = dict(played=True, outputId="out", audioMs=320, sampleRate=16000)
+        bad = {"playback": playback, "utterance": {"text": "private" * wire.MAX_LINE}}
+        provider.perform.side_effect = [bad, bad, {**bad, "playback": {"private": object()}}, {}]
+        with patch.object(wire.time, "monotonic", side_effect=[0, 0, 1, 31, 32, 32, 33, 33]):
+            rows = run(provider, *(encode(request("speakListen", str(i))) for i in range(4)))
+        for row, code in zip(rows, ["internal_error", "timeout"]):
+            self.assertTrue(row["ok"])
+            self.assertEqual(set(row["result"]), {"playback", "listenError"})
+            self.assertEqual(row["result"]["playback"], playback)
+            self.assertEqual(row["result"]["listenError"]["code"], code)
+        self.assertFalse(rows[2]["ok"])
+        self.assertNotIn("private", str(rows))
+        self.assertTrue(rows[3]["ok"])
+
 
 class Audio(unittest.TestCase):
     def setUp(self):
@@ -136,6 +153,8 @@ class Audio(unittest.TestCase):
         self.provider.recognizer.recognize.return_value = ModelAnswer("test", 10, [
             Fragment(10, 340, "Нет.", score=0.9), Fragment(350, 870, "Повтори.", score=0.8)])
         self.synthesis = dict(text="Проверка связи.", voice=VOICE, wav=str(self.wav))
+        self.turn = dict(text="Сейчас проверю сцену.", voice=VOICE, outputId="out", inputId="in",
+                         maxMs=4500, echoGuardMs=250)
 
     def call(self, op, **args):
         row, = run(self.provider, encode(request(op, **args)))
@@ -732,6 +751,129 @@ class Audio(unittest.TestCase):
             self.lock.write_bytes(b"other")
             self.expect_error("busy", "speak", **args)
             self.assertEqual(factory.call_count, 2)
+
+    def test_spoken_turn_preflight_must_not_open_devices(self):
+        with patch.object(voice_io, "select") as select, patch.object(voice_io, "play_reserved") as play, \
+                patch.object(voice_io, "listen_reserved") as listen, patch.object(self.provider, "load_asr") as load:
+            for change in (dict(maxMs=True), dict(maxMs=499), dict(maxMs=120001), dict(voice="other"),
+                           dict(echoGuardMs=True), dict(echoGuardMs=30.0), dict(echoGuardMs=-1),
+                           dict(echoGuardMs=3001), dict(text=" "), dict(extra=True)):
+                self.expect_error("invalid_request", "speakListen", **{**self.turn, **change})
+            for missing in self.turn:
+                args = dict(self.turn)
+                del args[missing]
+                self.expect_error("invalid_request", "speakListen", **args)
+            for flag in ("audio", "asr", "tts"):
+                with patch.dict(self.provider.status.return_value, {flag: False}):
+                    self.expect_error("unavailable", "speakListen", **self.turn)
+            with voice_io.exclusive_audio(self.lock, "other"):
+                self.expect_error("busy", "speakListen", **self.turn)
+            with patch.object(self.provider, "lock", None):
+                self.expect_error("unavailable", "speakListen", **self.turn)
+            self.lock.write_bytes(b"legacy")
+            self.expect_error("busy", "speakListen", **self.turn)
+            self.assertEqual(self.lock.read_bytes(), b"legacy")
+            self.lock.unlink()
+            req = {**request("speakListen", **self.turn), "timeoutMs": 4700}
+            self.assertEqual(run(self.provider, encode(req))[0]["error"]["code"], "timeout")
+            select.assert_not_called()
+            select.side_effect = voice.VoiceError("device_error", "Unavailable")
+            self.expect_error("device_error", "speakListen", **self.turn)
+            load.assert_not_called()
+            self.provider.synth.say.assert_not_called()
+            play.assert_not_called()
+            listen.assert_not_called()
+            self.assertFalse(self.lock.exists())
+
+    def test_one_reservation_until_capture_closes_and_one_final_after_release(self):
+        order = []
+        device = Device(7, "Memory", "Windows WASAPI", 2, 16000)
+
+        def step(name, result=None):
+            def observe(*args, **kwargs):
+                self.assertTrue(self.lock.exists())
+                order.append((name, args if name == "guard" else kwargs))
+                return result
+            return observe
+
+        def decode(pcm, rate):
+            self.assertFalse(self.lock.exists())
+            self.assertEqual(order[-1][0], "input closed")
+            return ModelAnswer("m", 40, [Fragment(300, 600, "Я не"), Fragment(600, 1000, "готов.")])
+
+        with patch.object(voice_io, "select", return_value=device), patch("sounddevice.InputStream") as source, \
+                patch("sounddevice.OutputStream") as sink, patch.object(voice.time, "sleep", step("guard")):
+            spk, mic = sink.return_value, source.return_value
+            spk.start.side_effect = step("output")
+            spk.write.side_effect = step("write", False)
+            spk.stop.side_effect = step("drain")
+            spk.close.side_effect = step("output closed")
+            mic.start.side_effect = step("input")
+            mic.stop.side_effect = step("stop")
+            mic.close.side_effect = step("input closed")
+            quiet = np.zeros((320, 1), dtype="float32")
+            mic.read.side_effect = [(b, False) for b in [quiet]*25 + [quiet + .1]*40 + [quiet]*80]
+            self.provider.recognizer.recognize.side_effect = decode
+            raw = encode(request("speakListen", "test-123", **self.turn))
+            ok, repeated = run(self.provider, raw, raw)
+            self.assertEqual(repeated["error"]["code"], "invalid_request")
+            self.assertTrue(ok["ok"], ok)
+            self.assertEqual(order, [("output", {}), ("write", {}), ("drain", {"ignore_errors": False}),
+                                     ("output closed", {"ignore_errors": False}), ("guard", (.25,)),
+                                     ("input", {}), ("stop", {"ignore_errors": False}),
+                                     ("input closed", {"ignore_errors": False})])
+            result = ok["result"]
+            self.assertEqual(set(result), {"playback", "utterance"})
+            self.assertEqual(result["playback"], dict(played=True, outputId="out", audioMs=1000, sampleRate=16000))
+            final = result["utterance"]
+            self.assertEqual(final["utteranceId"], "test-123")
+            self.assertEqual(final["text"], "Я не готов.")
+            self.assertEqual(final["text"], " ".join(s["text"] for s in final["segments"]))
+            self.assertIs(final["final"], True)
+            self.assertEqual((final["startMs"], final["endMs"], final["audioMs"]), (500, 1200, 2900))
+            self.assertFalse(self.lock.exists())
+
+    def test_uncertain_playback_never_starts_input_or_retries(self):
+        device = Device(7, "Memory", "Windows WASAPI", 2, 16000)
+        with patch.object(voice_io, "select", return_value=device), patch("sounddevice.InputStream") as source, \
+                patch.object(voice.time, "sleep") as guard:
+            for failure in ("start", "write", "stop", "close", "underflow"):
+                with self.subTest(failure=failure), patch("sounddevice.OutputStream") as sink:
+                    stream = sink.return_value
+                    stream.write.return_value = failure == "underflow"
+                    if failure != "underflow":
+                        getattr(stream, failure).side_effect = OSError("private")
+                    row = self.call("speakListen", **self.turn)
+                    self.assertEqual(row["error"]["code"], "device_error")
+                    self.assertNotIn("result", row)
+                    self.assertNotIn("private", str(row))
+                    self.assertLessEqual(stream.write.call_count, 1)
+                    self.assertFalse(self.lock.exists())
+            source.assert_not_called()
+            guard.assert_not_called()
+
+    def test_confirmed_output_survives_later_failures_without_partial_input(self):
+        with patch.object(voice_io, "select"), patch.object(voice_io, "play_reserved") as play, \
+                patch.object(voice_io, "listen_reserved") as listen, patch.object(voice.time, "sleep") as guard:
+            for i, code in enumerate(("busy", "no_speech", "incomplete", "timeout", "device_error", "internal_error")):
+                listen.side_effect = RuntimeError("private") if code == "internal_error" else voice.VoiceError(code, "test")
+                row = self.call("speakListen", **{**self.turn, "echoGuardMs": 0})
+                self.assertTrue(row["ok"])
+                self.assertEqual(set(row["result"]), {"playback", "listenError"})
+                self.assertEqual(row["result"]["listenError"]["code"], code)
+                self.assertIs(row["result"]["playback"]["played"], True)
+                self.assertNotIn("private", str(row))
+                self.assertEqual(play.call_count, i + 1)
+                self.assertFalse(self.lock.exists())
+            guard.assert_not_called()
+            listen.side_effect = None
+            listen.return_value = self.provider.synth.say.return_value, 0
+            self.provider.recognizer.recognize.return_value = ModelAnswer("m", 0, [], "private")
+            result = self.call("speakListen", **{**self.turn, "echoGuardMs": 3000})["result"]
+            self.assertEqual(result["listenError"]["code"], "model_error")
+            self.assertNotIn("utterance", result)
+            guard.assert_called_once_with(3.0)
+            self.assertFalse(self.lock.exists())
 
     def test_hold_both_paths_and_do_not_open_a_broken_backend(self):
         play = dict(text="Проверка связи.", outputId="chosen", voice=VOICE)
