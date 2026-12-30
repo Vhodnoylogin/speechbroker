@@ -762,8 +762,9 @@ prefixes from 0 to 159 samples confirmed the same relative fragment
 times for a fixed waveform, including rounding at 7 and 8 samples.
 
 Use `--queued-finals` instead to send both requests before reading either
-answer. Only an uninterrupted, lossless pair with identical samples may
-return the whole interim answer with zero extra inference time. The nine
+answer. Russian Small returns the whole interim answer with zero extra
+inference time for an uninterrupted, lossless pair with identical samples.
+Turbo decodes the final independently even for that pair. The nine
 controls change the word while preserving the buffer length, one sample,
 the length, the turn, the serial or the loss count on either request, or
 place a vocabulary update or cancellation between the requests. Both
@@ -888,6 +889,45 @@ the intended command, including the marker position. Only 25/40 were
 word-for-word matches after normalization. The noise test fails on a
 missing marker even if the bridge safely abstains. It does not cover
 noise during speech, a room microphone or arbitrary free dictation.
+
+The same pair check without background noise covered 32 command pairs
+and a separate set of 24. The intended side received the bid on 112/112
+inputs. Wording after normalization matched on 62/64 and 48/48.
+These checks gave the recognizer both alternatives. A free-form response
+to an Autotest prompt does not have that advantage.
+
+For the installed CPU policy use `--auto-threads` on
+[compare_native.py](compare_native.py). Without that flag the benchmark
+still fixes four threads for comparison with earlier measurements.
+Use the preview's own executable, DLL and weights together. For example,
+with the same `$models` and `$audioConfig` as above,
+
+```powershell
+$native = @('--child', "$models/child/SpeechBrokerWhisperChild.exe",
+            '--library', "$models/child/whisper.dll", '--weights', "$models/weights/whisper-ru-turbo",
+            '--config', $audioConfig, '--auto-threads')
+foreach ($check in '--capture-inputs', '--capture-phases', '--queued-finals',
+                   '--quiet-recordings', '--quiet-validation') {
+    python -IB compare_native.py @native $check
+    if ($LASTEXITCODE) { throw "Native check failed for $check" }
+}
+```
+
+With packaged child `8405dbff9ba9` and Q4_K Turbo, all four placements
+of the human recording matched in full with both demo and probe order.
+At 26 sample offsets, 34/52 independent interim and final reads were
+exact with the sorted demo vocabulary and 36/52 with `--probe-order`.
+All 104 kept “не” in place. These readings use the same source recording.
+With sorted demo hints the child matched 13/16 quiet human recordings
+(6 word edits in 30 words) and 48/49 quiet validation inputs (1 in 134).
+Neither set lost, added or displaced a negation.
+
+The 20 queued readings from this kit kept their marker positions on
+both CPU profiles. Turbo decoded every request and matched 20/20.
+Small matched 1/20 in full, with a one-word error in each of the other
+19 readings. Only Small reused the lossless identical interim. Both
+profiles passed the nine changed-request controls. This is a pipe test
+under concurrent CPU work. It does not enforce a game deadline.
 
 ### Rejected CPU shortcut
 

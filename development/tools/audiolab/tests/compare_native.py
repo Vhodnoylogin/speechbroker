@@ -206,7 +206,7 @@ def corpus_readings(worker, child, logs, limit, validation, *, pair_vocabulary=F
 QUEUE_CASES = ("same", "word", "sample", "longer", "turn", "serial", "loss", "gap", "vocabulary", "cancel")
 
 
-def queued_readings(child, logs, limit, vocabulary):
+def queued_readings(child, logs, limit, vocabulary, *, model_id):
     """Send a second request before reading the first reply, as the shim can do."""
     import numpy as np
     from audiolab.files import read_wav
@@ -242,11 +242,13 @@ def queued_readings(child, logs, limit, vocabulary):
         before = read_result(a, first_id)
         after = read_result(b, first_id + 1, serial)
         check(a["latencyMs"] > 0, f"{name}: interim missing inference time")
-        if name == "same":
+        # Only Russian Small holds an interim for the next queued final.
+        # Turbo must run its own inference even on the identical buffer.
+        if name == "same" and model_id == "whisper-ru-small":
             check(b["latencyMs"] == 0 and a["fragments"] == b["fragments"],
                   "Identical queued audio was not reused intact")
         else:
-            check(b["latencyMs"] > 0, f"{name}: reused a stale answer")
+            check(b["latencyMs"] > 0, f"{model_id} {name}: expected an independent final")
         yield "interim", reference, before, a["latencyMs"]
         yield "final", other if name == "word" else reference, after, b["latencyMs"]
 
@@ -264,7 +266,7 @@ def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=F
     if phases:
         readings = phase_readings(child, logs, limit, phases, clock=clock)
     elif queued:
-        readings = queued_readings(child, logs, limit, vocabulary_frame(hints))
+        readings = queued_readings(child, logs, limit, vocabulary_frame(hints), model_id=model_id)
     elif inputs:
         readings = input_readings(child, logs, limit, clock=clock)
     else:
@@ -293,6 +295,8 @@ def main():
     parser.add_argument("--child", type=Path, required=True)
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
+    parser.add_argument("--auto-threads", action="store_true",
+                        help="Use the child CPU policy from the player package instead of four fixed threads")
     parser.add_argument("--config", type=Path, default=LAB / "audio.json")
     parser.add_argument("--set", choices=("whisper-ru-small", "whisper-ru-turbo"),
                         help="Model ID for a renamed weights folder (default Small)")
@@ -333,8 +337,9 @@ def main():
     prompt = "none" if not hints else "probe" if args.probe_order else "demo"
     if args.pair_vocabulary:
         prompt = "pair"
-    print(f"{model_id}, vocabulary={prompt}", flush=True)
-    with wire.owned(wire.start_child(files, model_id=model_id, threads=4)) as child:
+    threads = 0 if args.auto_threads else 4
+    print(f"{model_id}, vocabulary={prompt}, threads={threads or 'auto'}", flush=True)
+    with wire.owned(wire.start_child(files, model_id=model_id, threads=threads)) as child:
         totals = run(worker, child, model_id, hints, validation=args.validation or args.quiet_validation,
                      phases=offsets,
                      queued=args.queued_finals, inputs=args.capture_inputs, pair_vocabulary=args.pair_vocabulary,

@@ -295,6 +295,28 @@ class NativeComparison(unittest.TestCase):
             self.assertEqual(exchange.call_args.args[3],
                              bench.wire.frame(bench.wire.REQUEST, expected + pcm.tobytes()))
 
+    def test_queued_final_reuse_is_specific_to_russian_small(self):
+        def run(model, case, latency, final_text="Не уходи."):
+            def reply(i, text, elapsed):
+                return dict(utteranceId=i, serial=i, status=bench.wire.STATUS_OK,
+                            fragments=[dict(text=text)], failed="", lostSamples=0, latencyMs=elapsed)
+
+            responses = [reply(1, "Не уходи.", 80), reply(2, final_text, latency)]
+            with patch.object(bench, "QUEUE_CASES", (case,)), patch.object(bench.wire, "exchange"), \
+                    patch.object(bench.wire, "parse_reply", side_effect=responses):
+                return list(bench.queued_readings(None, [], 320000, b"", model_id=model))
+
+        small, turbo = "whisper-ru-small", "whisper-ru-turbo"
+        self.assertEqual(run(small, "same", 0)[1][-1], 0)
+        self.assertEqual(run(turbo, "same", 93)[1][-1], 93)
+        for model, case, latency, text in (
+            (small, "same", 48, "Не уходи."), (small, "same", 0, "Уходи."),
+            (turbo, "same", 0, "Не уходи."), (small, "sample", 0, "Не уходи."),
+            (turbo, "sample", 0, "Не уходи."),
+        ):
+            with self.subTest(model=model, case=case, latency=latency), self.assertRaises(RuntimeError):
+                run(model, case, latency, text)
+
     def test_only_the_command_benchmark_overrides_child_threads(self):
         place = dict(exe="child", weights="weights", library="lib")
         with patch.object(bench.wire.subprocess, "Popen") as start:
