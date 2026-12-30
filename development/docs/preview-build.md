@@ -1,5 +1,30 @@
 # Native preview build
 
+## Optional CPU weights
+
+The ordinary package uses the original GGML binaries. To build the alternative
+03 CPU package, use the original Small weights and a fresh Q4_K conversion.
+Use `whisper-quantize.exe` and its DLLs from the pinned x64 b5130 archive.
+The input and output hashes are in `development/model-whisper-ru/weights/whisper-ru-turbo/`
+under `SHA256SUMS` and `SHA256SUMS.q4_k`. Keep the new file outside both
+original model directories.
+
+```powershell
+$converted = Join-Path $scratch 'ggml-large-v3-turbo-q4_k.bin'
+if (Test-Path -LiteralPath $converted) { throw 'Choose a new conversion output' }
+& "$backend/whisper-quantize.exe" "$weights/whisper-ru-turbo/ggml-large-v3-turbo.bin" $converted q4_k
+if ($LASTEXITCODE) { throw 'Turbo conversion failed' }
+```
+
+In the full checkout, add `--weights $weights --turbo-q4-k $converted`
+to the preview packager. It rejects an unexpected output hash, places
+the selected file and its checksum together, and leaves both source
+profiles unchanged. Both models in this variant request the CPU backend,
+with only Turbo enabled. This keeps the normal response deadline and beam
+size. Each model still needs a single binary in its own directory.
+
+## Native tools
+
 These are the sources for Speech Broker 0.1.0. The build produces three SKSE
 plugins and a separate Whisper child. Use an x64 Visual Studio 2026 developer
 PowerShell, a current CMake with Ninja and Python 3.12. Work in a short, fresh

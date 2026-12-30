@@ -100,6 +100,9 @@ def runtime_files(backend):
 
 
 def model_files(args):
+    cpu_file = args.turbo_q4_k
+    if cpu_file is not None and args.weights is None:
+        raise ValueError("The CPU package also needs the original Small weights")
     cfg = deploy(MODEL)
     child = cfg["childRel"]
     binary = "SpeechBrokerWhisperChild.exe"
@@ -110,18 +113,27 @@ def model_files(args):
         files["localization/" + path.name] = path
     for model in ("whisper-ru-small.json", "whisper-ru.json"):
         path = MODEL / "models" / model
-        files[path.name] = path
         settings = json.loads(path.read_text(encoding="utf-8"))
         rel = settings["weights"]
         if rel not in ("weights/whisper-ru-small", "weights/whisper-ru-turbo") or rel + "/SHA256SUMS" in files:
             raise ValueError(f"Unexpected or duplicate model directory: {rel}")
-        sums = MODEL / rel / "SHA256SUMS"
+        turbo = rel == "weights/whisper-ru-turbo"
+        if cpu_file is not None:
+            # The optional CPU package keeps both models, with only one
+            # active encoder so two children do not compete for the CPU.
+            settings["enabled"] = turbo
+            settings["child"]["device"] = "cpu"
+            files[path.name] = (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        else:
+            files[path.name] = path
+        quantized = cpu_file is not None and turbo
+        sums = MODEL / rel / ("SHA256SUMS.q4_k" if quantized else "SHA256SUMS")
         sha, name = sums.read_text(encoding="ascii").split()
         if settings["requireSums"] is not True or Path(name).name != name or not name.endswith(".bin"):
             raise ValueError(f"Invalid weight recipe for {path.name}")
         files[rel + "/SHA256SUMS"] = sums
         if args.weights:
-            source = args.weights / Path(rel).name / name
+            source = cpu_file if quantized else args.weights / Path(rel).name / name
             if digest(source) != sha:
                 raise ValueError(f"Incorrect model file: {name}")
             files[rel + "/" + name] = source
@@ -158,7 +170,7 @@ def native_sources(args):
         if (path.name in ("CMakeLists.txt", "LICENSE", "build-localization.py", "file-replay.py")
                 or path.suffix in (".cmake", ".cpp", ".h", ".in", ".psc")
                 or (path.suffix in (".json", ".txt") and rel.parts[0] in ("localization", "config", "models"))
-                or path.name in ("speechbroker-voice.json", "SHA256SUMS")
+                or path.name in ("speechbroker-voice.json", "SHA256SUMS", "SHA256SUMS.q4_k")
                 or (rel.is_relative_to("esp/source") and path.suffix in (".yaml", ".json"))):
             files[name] = path
     for folder, provider in (("adapter-voice", "bridge"), ("model-whisper-ru", "adapter-voice")):
@@ -225,7 +237,8 @@ def assemble(args, directory):
         adapter = {voice["settingsTargetRel"] + "/speechbroker-voice.json": VOICE / "speechbroker-voice.json"}
         adapter.update(translations(VOICE, scratch))
         mod("02-Voice-Adapter", VOICE, "SpeechBrokerVoiceAdapter.dll", adapter)
-    mod("03-Whisper-RU", MODEL, "SpeechBrokerModelWhisperRu.dll", model_files(args))
+    model_label = "03-Whisper-RU-CPU" if args.turbo_q4_k is not None else "03-Whisper-RU"
+    mod(model_label, MODEL, "SpeechBrokerModelWhisperRu.dll", model_files(args))
     sdk = {}
     for folder, entries in bridge["sdkLayout"].items():
         for name in entries:
@@ -248,6 +261,7 @@ def main():
     parser.add_argument("--dependencies", type=Path, required=True, help="Root of the six upstream source projects")
     parser.add_argument("--backend", type=Path, required=True, help="Unmodified b5130 whisper-bin-x64.zip")
     parser.add_argument("--weights", type=Path, help="GGML root for a self-contained Whisper package")
+    parser.add_argument("--turbo-q4-k", type=Path, help="Use the pinned b5130 Q4_K Turbo file for the CPU variant")
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     args = parser.parse_args()
     if args.output.exists():

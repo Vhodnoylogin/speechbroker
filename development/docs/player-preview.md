@@ -13,6 +13,9 @@ Use separate entries in your mod manager. The archives start at the Data level.
 2. **02 Voice Adapter** adds microphone input. It requires the core.
 3. **03 Whisper RU** adds Russian recognition for the voice adapter. It starts
    local helper processes and uses the x64 CPU build of whisper.cpp b5130.
+   Install only one version of 03. **03 Whisper RU CPU** includes a smaller
+   Q4_K version of Turbo. It starts only Turbo to keep two recognizers
+   from competing for CPU time. The standard package starts both models.
 4. Install your subscriber according to its own instructions.
 
 Use SKSE and Address Library for SKSE Plugins for Skyrim Special Edition.
@@ -58,6 +61,19 @@ files in the indicated folders, preserving their names.
 | --- | --- |
 | `weights/whisper-ru-small/` | [ggml-small.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin) |
 | `weights/whisper-ru-turbo/` | [ggml-large-v3-turbo.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo.bin) |
+
+The self-contained CPU variant already has `ggml-large-v3-turbo-q4_k.bin`
+and its own checksum in the Turbo directory. Keep the original Small
+binary in its own directory even when disabled. Replace the entire 03
+package when switching variants so that only one Turbo binary is visible.
+To use Small alone, turn off `enabled` in `whisper-ru.json` and turn it on
+in `whisper-ru-small.json`. Keep a copy of your settings outside the mod.
+
+In the CPU variant, Turbo with `child.threads` set to 0 uses up to eight
+threads on machines with up to 16 logical CPUs. On larger machines it uses
+half the logical CPUs up to 16 threads. Set an explicit positive thread
+count to limit its use while Skyrim is running. On a slower CPU, a late
+result can still miss the recognition deadline.
 
 Keep `requireSums` enabled. If verification fails, compare the file's SHA-256
 with the supplied checksum and replace the incorrect download. A CTranslate2
