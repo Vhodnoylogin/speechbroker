@@ -45,15 +45,9 @@ def verify(report, expected):
         raise RuntimeError(f"{len(errors)} unexpected decisions\n" + "\n".join(errors[:10]))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("host", type=Path, help="Built speechbroker-host executable")
-    args = parser.parse_args()
-    host = args.host.resolve(strict=True)
-    pairs = NEGATION_PAIRS + CHECK_PAIRS
-    expected = list(cases(pairs))
-    subscriber = {"namespace": SUBSCRIBER, "topics": ["world"],
-                  "vocabulary": [phrase for pair in pairs for phrase in pair]}
+def run_host(host, vocabulary, expected):
+    host = host.resolve(strict=True)
+    subscriber = {"namespace": SUBSCRIBER, "topics": ["world"], "vocabulary": vocabulary}
     scenario = {"name": "Paired Russian commands",
                 "steps": [{"text": text} for text, _ in expected]}
     with tempfile.TemporaryDirectory(prefix="speechbroker-pairs-") as tmp:
@@ -65,6 +59,15 @@ def main():
                         "--config", "settings.json", "--report", "result.txt"],
                        cwd=root, stdout=subprocess.DEVNULL, timeout=2 * len(expected) + 30, check=True)
         verify((root / "result.txt").read_text(encoding="utf-8"), expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host", type=Path, help="Built speechbroker-host executable")
+    args = parser.parse_args()
+    pairs = NEGATION_PAIRS + CHECK_PAIRS
+    expected = list(cases(pairs))
+    run_host(args.host, [phrase for pair in pairs for phrase in pair], expected)
     print(f"PASS {2 * len(pairs)} exact declarations, {len(expected) - 2 * len(pairs)} "
           "joined forms without a bid")
 

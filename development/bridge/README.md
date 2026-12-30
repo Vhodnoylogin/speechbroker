@@ -148,6 +148,41 @@ inputs join `не` to a neighbouring word. They must retain the input text
 and produce no bid. The test removes its temporary scenario and report.
 It exercises the bridge with text and does not measure recognition quality.
 
+To check the actual transcription, use the Audiolab Python environment,
+the built child, the b5130 DLL and a verified `whisper-ru-small` or
+`whisper-ru-turbo` directory. Run once with `--hints demo` and once
+with `--hints pair`.
+
+    & $python -IB -X utf8 ../tools/audiolab/tests/check_bridge_recording.py $hostExe --child $child --library $dll --weights $weights --hints demo
+
+The test sends four windows of the same recorded “Дверьми не хлопай”
+through Whisper and passes the unedited transcripts to one subscriber.
+It also checks the exact affirmative and negative as text controls. The
+subscriber declares both forms in either run. Only the decoder hints
+change. A bid for “Дверьми хлопай” on any recorded window fails the test
+even if nobody wins. This check uses neither Skyrim nor audio devices.
+
+### Paired recording results
+
+On 2026-12-30 UTC, `speechbroker-host` (`0448973cdcc8`) and the
+development child (`6d89e1736b65`, b5130 CPU) gave the following results
+for `inside-word.wav` (`0829c6ee7002`). Identifiers are SHA-256 prefixes.
+These 16 readings vary the boundaries of **one** recording. They measure
+the command selected by this subscriber, not the accuracy of each word.
+
+| Model | Hints | Negative awards | No bid | Opposite bids |
+|---|---|---:|---:|---:|
+| Small | demo | 1 | 3 | 0 |
+| Small | pair | 4 | 0 | 0 |
+| Turbo | demo | 4 | 0 | 0 |
+| Turbo | pair | 4 | 0 | 0 |
+
+The Small demo reading with only the leading padding was “Две ремени
+хвапой.”. Before checking for a split word this produced a positive
+award. The same reading now produces no bid. In the complete adapter
+window Small retained “не” but still misheard the verb. The test has no
+game deadlines. Both exact controls passed in every run.
+
 ## The layout
 
     contract/       the public contract: the ABI, the in-game API, the space of keys
