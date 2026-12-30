@@ -97,10 +97,14 @@ withholds that ambiguous match. It leaves the transcript intact and does
 not try a weaker command. A separate reading of `не рискуй` still blocks
 the conflicting match even if the subscriber declared only `рискуй`.
 
-This extra check applies to an approximate affirmative match with the
-same number of space-separated words and one or two extra characters
-after normalization. The declared pair must differ by one standalone
-`не`. Ignoring spaces, if the negative takes no more character edits
+This extra check applies when the pair differs by one standalone `не`
+and an approximate affirmative match has one or two extra characters
+after normalization and removal of spaces. The word count may match
+or there may be one extra space. In the latter case, both character
+positions corresponding to `не` must fall within the same word of
+at least three letters. This catches a split like `Две ремени хвапой`
+while leaving a separate `же` in `Дверьми же хлопай` alone.
+Ignoring spaces, if the negative takes no more character edits
 than the affirmative, the subscriber receives no match. An exact
 affirmative remains eligible. If the recognizer drops `не` completely
 and reports only the exact affirmative, the bridge cannot distinguish

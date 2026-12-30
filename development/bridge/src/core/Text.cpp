@@ -155,23 +155,52 @@ namespace SpeechBroker
 		return std::max(0.0f, 1.0f - distance / longest);
 	}
 
+	namespace
+	{
+		// The position counts letters, excluding spaces. A two-letter
+		// slot inside a longer word can be a fused marker. A separate
+		// word like "же" in "дверьми же хлопай" cannot be a fusion.
+		bool InsideWord(std::u32string_view text, std::size_t position)
+		{
+			while (!text.empty()) {
+				const auto end = text.find(U' ');
+				const auto word = text.substr(0, end);
+				if (position < word.size()) {
+					return word.size() > 2 && position + 1 < word.size();
+				}
+				if (end == text.npos) {
+					break;
+				}
+				position -= word.size();
+				text.remove_prefix(end + 1);
+			}
+			return false;
+		}
+	}
+
 	bool Text::AmbiguousNe(const Normalized& a_heard, const Normalized& a_phrase,
 		const std::vector<std::size_t>& a_positions)
 	{
-		// Only consider one or two extra letters in an existing word.
-		// An additional word such as "мне" is not a fused marker.
+		// Small can both fuse the marker and split another word in
+		// the same pass, as in "Две ремени хвапой". Count letters
+		// independently of that one extra boundary.
 		if (a_positions.empty() || !a_heard.negations.empty() || !a_phrase.negations.empty() ||
-		    a_heard.text.size() <= a_phrase.text.size() || a_heard.text.size() > a_phrase.text.size() + 2 ||
-		    std::count(a_heard.text.begin(), a_heard.text.end(), U' ') !=
-		        std::count(a_phrase.text.begin(), a_phrase.text.end(), U' ')) {
+		    a_heard.text.size() <= a_phrase.text.size() || a_heard.text.size() > a_phrase.text.size() + 3) {
 			return false;
 		}
 		auto heard = a_heard.text;
 		auto positive = a_phrase.text;
-		std::erase(heard, U' ');
-		std::erase(positive, U' ');
+		const auto spaces = std::erase(heard, U' ');
+		const auto expected = std::erase(positive, U' ');
+		if (spaces < expected || spaces > expected + 1 ||
+		    heard.size() <= positive.size() || heard.size() > positive.size() + 2) {
+			return false;
+		}
 		const auto edits = Distance(heard, positive);
 		for (const auto position : a_positions) {
+			if (spaces > expected && !InsideWord(a_heard.text, position)) {
+				continue;
+			}
 			auto negative = positive;
 			negative.insert(position, U"не");
 			// The opposite is only a veto. It never competes for a
