@@ -51,6 +51,28 @@ Use that checkout for these tests. The game test runner is independent
 of this client. An installed Autotest 0.7.0 core alone does not provide
 the two-way voice session tested here.
 
+The unpacked r4 kit also passed `check_voice_turn.py --all` with the
+client at `25147363607c` for both models. The memory driver supplied seven
+answers per model, silence, a copy of the question and a quiet inverted
+copy before an objection. Neither playback copy produced a final reply.
+
+### Why the worker keeps a full encoder window
+
+An offline experiment with faster-whisper 1.2.1 and CTranslate2 4.8.4
+removed only zero padding after the last feature of a short request.
+No audio samples were cut. With eight CPU threads, beam 3 and 1200
+frames instead of 3000, Turbo returned 112/138 exact transcripts and
+43 word edits in 455 words. It missed one “не” and repeated one
+prohibition. On the separate set it matched 53/60 with 11 edits in
+183 words and repeated another prohibition. Six interrupted requests
+and silence were correctly refused.
+
+On a focused follow-up with twelve threads, even 1600 and 2000 frames
+added an unspoken sentence to a question. Suppressing timestamp tokens
+at 1200 and 1600 frames extended short phrases with unrelated text.
+Keep the full 3000 frames. This experiment concerned the external worker.
+The native game's independent context check is recorded below.
+
 ## Delayed playback in a spoken turn, 2026-12-30 UTC
 
 The memory driver can route playback back to input one second after the
@@ -928,6 +950,17 @@ Small matched 1/20 in full, with a one-word error in each of the other
 19 readings. Only Small reused the lossless identical interim. Both
 profiles passed the nine changed-request controls. This is a pipe test
 under concurrent CPU work. It does not enforce a game deadline.
+
+With the ordinary demo hints instead of individual command pairs, the
+packaged Turbo child matched 112/138 utterances (37 edits in 455 words)
+and 56/60 in the separate set (4 in 183). In the first set the synthetic
+“Дверьми не хлопай” became “Двери мини-хлопай”. There were no other
+changes in marker count or position and no exact opposite commands.
+Feeding this reading to the host gave no match with both forms declared
+in the same subscription. With only “Дверьми хлопай” declared, that
+approximate affirmative match won. This is why the
+[subscriber contract](../../../bridge/contract/speechbroker-papyrus.md)
+advises pairing commands and confirming consequential actions.
 
 ### Rejected CPU shortcut
 
