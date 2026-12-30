@@ -433,6 +433,26 @@ class ResultTests(unittest.TestCase):
                  records=[self.record], noTextInjection=True, noBidsSubmitted=True),
             dict(kind="original-save-comparison", status="unchanged")]
 
+    def test_vr_requires_plugins_in_the_game_before_roundtrip(self):
+        state = dict(self.state, gameEdition="vr")
+        report = dict(kind="new-game-loaded-plugins",
+                      result=dict(count=2, plugins=[dict(name="SpeechBroker.esp", index=7),
+                                                    dict(name="SpeechBrokerDemo.esp", index=8)]))
+
+        def check(rows):
+            return verify_game.verify(self.receipt, state, rows)
+
+        self.assertEqual(check([report, *self.steps]), [(2250, 1.0)])
+        for rows in (self.steps, [*self.steps, report], [report, report, *self.steps]):
+            with self.assertRaises(ValueError):
+                check(rows)
+        for field, value in (("name", "SkyrimVR.esm"), ("name", "speechbroker.esp"), ("index", 7),
+                             ("index", 6), ("index", False), ("index", 255)):
+            changed = copy.deepcopy(report)
+            changed["result"]["plugins"][1][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                check([changed, *self.steps])
+
     def test_paused_receipt_still_requires_roundtrip_and_restoration(self):
         steps = self.steps[:2] + self.steps[-1:]
 

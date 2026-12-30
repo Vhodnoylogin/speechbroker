@@ -123,6 +123,22 @@ def check_history(snapshots, records):
                 require(row["isWinner"] is True, "Winning bid not confirmed")
 
 
+def check_loaded_plugins(result):
+    """MO2 may list active 1.71 plugins which the VR runtime has skipped."""
+    rows = result.get("plugins")
+    require(isinstance(rows, list) and type(result.get("count")) is int and len(rows) == result["count"],
+            "Incomplete runtime plugin list")
+    loaded = {}
+    for row in rows:
+        name, index = row.get("name"), row.get("index")
+        require(isinstance(name, str) and name and type(index) is int and 0 <= index < 255
+                and name.casefold() not in loaded and index not in loaded.values(), "Ambiguous runtime plugin")
+        loaded[name.casefold()] = index
+    require("speechbroker.esp" in loaded and "speechbrokerdemo.esp" in loaded
+            and loaded["speechbroker.esp"] < loaded["speechbrokerdemo.esp"],
+            "Check VR ESL Support and the runtime order of the Speech Broker plugins")
+
+
 def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, model="small"):
     if model == "paused":
         require(type(turns) is int and turns == 0 and not radio and published_ids is None,
@@ -142,11 +158,18 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, m
     completed = False
     observed = None
     snapshots = {}
+    vr = state.get("gameEdition") == "vr"
+    checked_plugins = False
     for step in steps:
+        if vr and step["kind"] == "new-game-loaded-plugins":
+            require(not checked_plugins, "Repeated runtime plugin report")
+            check_loaded_plugins(step["result"])
+            checked_plugins = True
         if step["kind"] == "original-save-comparison":
             saved = step["status"]
             require(saved == "unchanged", "Original saves changed")
         if step["kind"] == "platform-speech-roundtrip-requested":
+            require(not vr or checked_plugins, "Missing VR runtime plugin report before roundtrip")
             require(requested is None, "Multiple self-test requests")
             requested = step["token"]
             require(type(requested) is int and requested > 0, "Invalid self-test token")

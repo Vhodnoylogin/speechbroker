@@ -18,9 +18,17 @@ Use separate entries in your mod manager. The archives start at the Data level.
    from competing for CPU time. The standard package starts both models.
 4. Install your subscriber according to its own instructions.
 
-Use SKSE and Address Library for SKSE Plugins for Skyrim Special Edition.
-For VR, use SKSEVR and VR Address Library for SKSEVR. Match your executable
-version. The preview targets SE 1.7.104 and VR 1.4.15 on 64-bit Windows.
+Match these dependencies to your executable on 64-bit Windows.
+
+* **SE 1.7.104** — install SKSE64 2.3.1 and Address Library for SKSE
+  Plugins (version 13).
+* **VR 1.4.15** — install SKSEVR 2.0.12, VR Address Library for SKSEVR
+  0.328.0 and [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712)
+  1.3.2 as separate mods. Give ESL Support priority over SKSEVR for
+  `Scripts/Game.pex`. Keep `SpeechBroker.esp` enabled. Even though this
+  is a full ESP, it uses a 1.71 header. On the tested VR setup the game
+  skipped the ESP without ESL Support while MO2 still showed it as active.
+
 Install the Microsoft Visual C++ x64 runtime if missing. SKSE Menu Framework
 is optional for the in-game controls. The menus and logs support English
 and Russian. The supplied speech models expect spoken Russian.
