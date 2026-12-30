@@ -27,17 +27,17 @@ def messages(log, table, key, *fields):
         if index is not None:
             pattern += f"(?P<p{index}>{fields[int(index)]})"
     for match in re.finditer(pattern + r"\r?$", log, flags=re.MULTILINE):
-        yield tuple(match[f"p{i}"] for i in range(len(fields)))
+        yield match.start(), tuple(match[f"p{i}"] for i in range(len(fields)))
 
 
-def verify(log, frames, turns, *, model="small"):
+def verify(log, frames, turns, *, model="small", full_vocabulary=False):
     if model not in ("small", "turbo"):
         raise ValueError("Unknown replay model")
     engine = "whisper-ru-" + model
     table = labels()
 
     def rows(name, *fields):
-        return list(messages(log, table, name, *fields))
+        return [row for _, row in messages(log, table, name, *fields)]
 
     num, text = r"[0-9]+", r"[^\r\n]+?"
     sources = rows("EARS_DEVICE", text, num, num, num)
@@ -54,12 +54,20 @@ def verify(log, frames, turns, *, model="small"):
             or invented + passed != [(engine,)]):
         raise ValueError("Expected one silence probe and one outcome")
 
-    passes = rows("EARS_PASS", num, num, text, num, num, num)
+    events = list(messages(log, table, "EARS_PASS", num, num, text, num, num, num))
+    passes = [row for _, row in events]
     expected = [(str(n), serial, table["WORD_PASS_" + kind])
                 for n in range(1, turns + 1) for serial, kind in (("1", "INTERIM"), ("2", "FINAL"))]
     if ([row[:3] for row in passes] != expected
             or any(int(row[3]) <= 0 or row[5] != "0" for row in passes)):
         raise ValueError("Missing, additional or lossy audio pass")
+
+    if full_vocabulary:
+        sizes = list(messages(log, table, "VOCABULARY", num))
+        before = [count for pos, (count,) in sizes if pos < events[0][0]]
+        if (not before or before[-1] != "40"
+                or any(count != "40" for pos, (count,) in sizes if events[0][0] <= pos <= events[-1][0])):
+            raise ValueError("Expected 40 active hints before and throughout recognition")
 
     pieces = rows("PIECE_NUMBERED", num, num, num, num, r"[0-9]+[.,][0-9]+")
     ids = [int(row[1]) for row in pieces]
@@ -68,7 +76,8 @@ def verify(log, frames, turns, *, model="small"):
             or any(row[2:4] != ("0", "0") for row in pieces)):
         raise ValueError("Expected independent native publications")
     outcome = "text isolated" if invented else "silent"
-    return ids, f"{frames} frames, {len(passes)} lossless passes, startup probe {outcome}"
+    extra = ", 40 active hints" if full_vocabulary else ""
+    return ids, f"{frames} frames, {len(passes)} lossless passes, startup probe {outcome}{extra}"
 
 
 def installed_pin(trial, state, name):
@@ -124,7 +133,7 @@ def check_inputs(fixture, state, *, paused=False):
     return f"{len(observed)} pinned inputs, adapter {adapter[:12]}"
 
 
-def check_run(fixture, state, run, turns, *, model="small"):
+def check_run(fixture, state, run, turns, *, model="small", full_vocabulary=False):
     if check_replay(fixture, state["gameEdition"]) != turns:
         raise ValueError("Fixture and observed turn count differ")
     pinned = check_inputs(fixture, state)
@@ -136,5 +145,5 @@ def check_run(fixture, state, run, turns, *, model="small"):
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Oversized replay log")
-    ids, audio = verify(data.decode("utf-8-sig"), frames, turns, model=model)
+    ids, audio = verify(data.decode("utf-8-sig"), frames, turns, model=model, full_vocabulary=full_vocabulary)
     return ids, f"{pinned}, {audio}"

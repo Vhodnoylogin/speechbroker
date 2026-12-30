@@ -115,6 +115,16 @@ seven modal demo `Debug.MessageBox` calls with `Debug.Trace`. The bridge,
 registration and bidding code stay unchanged. Compile those copies with
 the Creation Kit and SKSE script sources into a private `Scripts/` folder.
 Keep the resulting PEX files out of release packages.
+
+For the full vocabulary test, run `game_check.py` with both `--papyrus`
+and `--full-vocabulary`. Only the observer test source gains a registration for 37
+unrelated phrases, from the first 18 held-out Audiolab pairs and one
+control. It never bids. Neither bidding script receives any extra words
+or hints about the expected answer. Use the resulting demo archive in
+the separate subscriber mod. Pass `--full-vocabulary` to `verify_game.py`
+with the replay fixture. It checks the adapter log for 40 hints before
+the first audio pass and rejects a change of size during recognition.
+
 On Windows run the compiler in a normal host process. In AppContainer
 it failed at startup while the same inputs compiled on the host.
 

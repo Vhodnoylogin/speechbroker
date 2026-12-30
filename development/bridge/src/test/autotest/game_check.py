@@ -14,7 +14,28 @@ FRAME_SAMPLES = 320  # 20 ms at 16 kHz
 BYTES_PER_SECOND = 16000 * 2
 
 
-def papyrus_sources():
+def full_observer(source):
+    """Supply competing hints through the test observer without entering the auction."""
+    from runpy import run_path
+
+    examples = run_path(str(DEVELOPMENT / "tools/audiolab/tests/dialogue_examples.py"))
+    phrases = [s for pair in examples["CHECK_PAIRS"][:18] for s in pair]
+    phrases.append(examples["CHECK_CONTROLS"][0])
+    # The two bidding subscribers already supply three distinct commands.
+    hints = [s.lower().rstrip(".!?") for s in phrases]
+    if len(set(hints)) != 37 or not all(re.fullmatch(r"[а-яё ]+", s) for s in hints):
+        raise ValueError("Check the 37 test hints before compiling")
+    marker = b'    SpeechBroker.Declare("DemoObserver", 0, true)'
+    if source.count(marker) != 1 or not source.startswith(b"\xef\xbb\xbf"):
+        raise ValueError("Expected one UTF-8 demo observer declaration")
+    lines = ["    string[] hints = new string[37]"]
+    lines.extend(f'    hints[{i}] = "{word}"' for i, word in enumerate(hints))
+    lines.append('    SpeechBroker.RegisterVocabulary("DemoObserver", hints)')
+    eol = b"\r\n" if b"\r\n" in source else b"\n"
+    return source.replace(marker, marker + eol + eol.join(s.encode("utf-8") for s in lines))
+
+
+def papyrus_sources(*, full_vocabulary=False):
     """Build nonmodal copies. Keep the BOM, line endings and bidding code intact."""
     files = {}
     dialogs = {}
@@ -34,6 +55,9 @@ def papyrus_sources():
     if dialogs != {"SpeechBrokerDemoGreedy": 2, "SpeechBrokerDemoObserver": 3,
                    "SpeechBrokerDemoShared": 2}:
         raise ValueError("Check demo dialogs before running unattended")
+    if full_vocabulary:
+        name = "SpeechBrokerDemoObserver.psc"
+        files[name] = full_observer(files[name])
     return files
 
 
@@ -212,7 +236,11 @@ def main():
     parser.add_argument("--recorded-phase", type=int,
                         help="Place the human prohibition at sample 0–319 within a 20 ms capture block")
     parser.add_argument("--papyrus", action="store_true", help="Also prepare test-only sources in psc/")
+    parser.add_argument("--full-vocabulary", action="store_true",
+                        help="Give the non-bidding test observer 37 extra phrases in its source")
     args = parser.parse_args()
+    if args.full_vocabulary and not args.papyrus:
+        parser.error("--full-vocabulary needs --papyrus to generate the test observer")
     if not 5 <= args.lead_seconds <= 120:
         parser.error("Use a lead of 5 to 120 seconds")
     if args.turns >= 3 and not (args.radio_wav and args.negative_wav):
@@ -227,7 +255,7 @@ def main():
             parser.error("--recorded-phase requires four turns and a sample position from 0 to 319")
         documents["recorded-phase.json"] = args.recorded_phase
     documents["scenario.json"] = scenario(args.edition, args.lead_seconds, args.turns, radio=bool(args.radio_wav))
-    scripts = papyrus_sources() if args.papyrus else {}
+    scripts = papyrus_sources(full_vocabulary=args.full_vocabulary) if args.papyrus else {}
     # Resolve the large-file dependency before creating anything on disk.
     try:
         radio = worker_samples(args.radio_wav) if args.radio_wav else None
