@@ -477,7 +477,7 @@ namespace WhisperRu::Child
 					return false;
 				}
 
-				params->n_threads = Threads();
+				params->n_threads = m_options.InferenceThreads(std::thread::hardware_concurrency());
 				params->translate = false;
 				// EVERY PASS IS A COMPLETE RE-READING FROM SAMPLE ZERO, so the
 				// decoder must not be told what the previous one produced. With
@@ -620,15 +620,6 @@ namespace WhisperRu::Child
 					return false;
 				}
 				return true;
-			}
-
-			int Threads() const
-			{
-				if (m_options.threads > 0) {
-					return m_options.threads;
-				}
-				const auto available = static_cast<int>(std::thread::hardware_concurrency());
-				return std::clamp(available > 0 ? available : 4, 1, 8);
 			}
 
 			// Everything a piece knows that comes from the tokens rather than
