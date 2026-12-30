@@ -695,6 +695,22 @@ the first three isolated inputs. On the adapter window, all 52 sampled
 reads kept “не” in place but missed the verb. The 20 queued replies
 kept their markers and only the identical pair reused an answer.
 
+### Rejected CPU shortcut
+
+An isolated b5130 Turbo trial shortened `whisper_full_params.audio_ctx`
+to 192, 256, 320, 384 or 512. Each setting repeated at least one of
+the four test phrases. The 192 and 320 settings also lost “не” on the
+human recording. Asking for a single segment at 384 still repeated
+the synthesized prohibition and radio check.
+
+With 384, normal segmentation and a terminating period on the sorted
+demo list even for clear onsets, the same four inputs matched. The
+broader check rejected the change. With automatic CPU threads it
+matched just 11/16 quiet recordings and 42/49 quiet validation inputs.
+One question became an imperative and one negative phrase was repeated,
+including the negation. These were direct child comparisons. No
+adapter deadline was applied. Keep the full decoder context.
+
 ## Continuous speech
 
 Add `--long` to [check_dialogue.py](check_dialogue.py) to read all 20
