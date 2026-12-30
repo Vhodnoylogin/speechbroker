@@ -233,6 +233,10 @@ class Audio(unittest.TestCase):
             self.provider.status.return_value = dict(asr=asr, tts=tts, audio=False)
             answer = self.call("warmup")["result"]
             self.assertEqual((answer["asr"], answer["tts"]), (asr, tts))
+            if asr:
+                self.assertEqual(answer["cpuThreads"], self.provider.cpu_threads)
+            else:
+                self.assertNotIn("cpuThreads", answer)
             self.assertTrue(self.provider.recognizer.settings["vadFilter"])
             self.assertFalse(list(self.root.iterdir()))
 
@@ -314,6 +318,30 @@ class Audio(unittest.TestCase):
                 self.assertIn("config", status["issues"])
                 row, = run(provider, encode(request("warmup")))
                 self.assertEqual(row["error"]["code"], "unavailable")
+
+    def test_turbo_default_reserves_cpu_capacity_and_honors_overrides(self):
+        path = self.root / "threads.json"
+
+        def selection(**settings):
+            path.write_text(json.dumps({"workerModel": "whisper-turbo", **settings}), encoding="utf-8")
+            worker = voice.Voice(path)
+            self.assertTrue(worker.configured)
+            return worker.cpu_threads
+
+        with patch.dict(os.environ, OMP_NUM_THREADS=""), patch.object(os, "cpu_count", return_value=32):
+            for available, expected in ((None, 0), (4, 0), (8, 0), (10, 5), (15, 7),
+                                        (16, 8), (24, 12), (32, 12), (64, 12)):
+                with self.subTest(cores=available), patch.object(
+                        os, "process_cpu_count", return_value=available, create=True):
+                    self.assertEqual(selection(), expected)
+            self.assertEqual(selection(workerModel="whisper-small"), 0)
+            self.assertEqual(selection(workerDevice="cuda"), 0)
+            for value in (0, 1, 4, 16, 32):
+                self.assertEqual(selection(workerCpuThreads=value), value)
+            with patch.dict(os.environ, OMP_NUM_THREADS="3"):
+                self.assertEqual(selection(), 0)
+                self.assertEqual(selection(workerCpuThreads=6), 6)
+                self.assertEqual(os.environ["OMP_NUM_THREADS"], "3")
 
     def test_cpu_budget_is_per_model_instance_without_global_environment_changes(self):
         from audiolab.engine.models import WhisperAdapter

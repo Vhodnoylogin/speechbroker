@@ -59,6 +59,17 @@ def model_path(path):
     return path.resolve()
 
 
+def default_cpu_threads(model, device):
+    """Give Turbo room to encode without taking all logical CPUs from Skyrim."""
+    if model != "whisper-turbo" or device != "cpu" or os.getenv("OMP_NUM_THREADS"):
+        return 0
+    available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    # Twelve workers gave nearly the same latency as sixteen on a 32-thread
+    # host. Keep the library default on smaller machines. Zero always means
+    # "let CTranslate2 choose", including when explicitly set in a profile.
+    return min(12, available // 2) if available >= 10 else 0
+
+
 def pcm_payload(data):
     # wave.open rounds bit depths up to whole bytes and stops at the first
     # data chunk. A partial recording must never become a final utterance.
@@ -288,14 +299,14 @@ class Voice:
             data = json.loads(config.read_text(encoding="utf-8-sig"))
             self.threshold = data.get("workerThreshold", 120)
             self.pause_ms = data.get("workerPauseMs", 1600)
-            self.cpu_threads = data.get("workerCpuThreads", 0)
-            if (type(self.cpu_threads) is not int or not 0 <= self.cpu_threads <= (os.cpu_count() or 1)
-                    or type(self.threshold) is not int or not 1 <= self.threshold <= 32768
-                    or type(self.pause_ms) is not int or not 400 <= self.pause_ms <= 5000):
-                raise ValueError()
             self.model = data.get("workerModel", "whisper-small")
             self.device = data.get("workerDevice", "cpu")
             if self.device not in ("cpu", "cuda"):
+                raise ValueError()
+            self.cpu_threads = data.get("workerCpuThreads", default_cpu_threads(self.model, self.device))
+            if (type(self.cpu_threads) is not int or not 0 <= self.cpu_threads <= (os.cpu_count() or 1)
+                    or type(self.threshold) is not int or not 1 <= self.threshold <= 32768
+                    or type(self.pause_ms) is not int or not 400 <= self.pause_ms <= 5000):
                 raise ValueError()
             self.settings = data.get("models", {}).get(self.model, {})
             if (not isinstance(self.model, str) or not self.model or not self.model.isprintable()
@@ -397,8 +408,11 @@ class Voice:
             except VoiceError as exc:
                 if exc.code != "model_error":
                     raise
-        return {"asr": ready, "tts": pcm is not None, "model": self.model, "device": self.device,
-                "elapsedMs": int((time.monotonic() - started) * 1000)}
+        result = {"asr": ready, "tts": pcm is not None, "model": self.model, "device": self.device,
+                  "elapsedMs": int((time.monotonic() - started) * 1000)}
+        if self.device == "cpu" and ready:
+            result["cpuThreads"] = self.cpu_threads
+        return result
 
     def recognize(self, key, pcm, offset, deadline, *, live=False):
         import numpy as np

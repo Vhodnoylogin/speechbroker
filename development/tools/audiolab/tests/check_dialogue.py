@@ -138,7 +138,9 @@ def measure_client(worker, welcome, folder):
         take.unlink()
         check(result["final"] and result["audioMs"] > 0, "Missing measured final for " + name)
         duration_ms += result["audioMs"]
-    print(f"{welcome['model']} on {welcome['device']}, warmup {welcome['elapsedMs']} ms, "
+    threads = welcome.get("cpuThreads")
+    budget = f"cpuThreads {threads}, " if threads is not None else ""
+    print(f"{welcome['model']} on {welcome['device']}, {budget}warmup {welcome['elapsedMs']} ms, "
           f"{len(elapsed)} recordings, {duration_ms} ms of audio, "
           f"median {statistics.median(elapsed):.0f} ms, max {max(elapsed):.0f} ms, "
           f"real-time factor {sum(elapsed) / duration_ms:.2f}")
