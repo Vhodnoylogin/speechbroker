@@ -287,6 +287,88 @@ auctions with zero vocabulary scores and no bids. The native capture
 must have eight passes and four unique publications. The test neither
 changes the registered vocabulary nor submits any text to the game.
 
+### CPU preview, 2026-12-30 UTC
+
+The following checks use candidate `e1412358cb3335fd93e96b29574282cd803983fe`.
+Each edition starts from a fresh local-saves profile. The standard Autotest
+profile supplies the INIs. All active managed packages come from separate
+archives. There are no FOMOD choices.
+For SE install the SKSE Data subtree and compare the two existing root
+files with the archive. Use the VR archive's Data alongside Root with
+the three loader files and all 14 bindings JSON files. MO2 Root Builder
+5.1.1 handles VR deployment in copy mode. Keep Address Library separate.
+Give Skyrim VR ESL Support priority over SKSEVR for Scripts/Game.pex.
+Enable Realm of Lorkhan before Speech Broker on VR only. Keep DevBench
+separate. Install 01, 02, 03 CPU and the demo in that order. Check the
+winning paths and plugin order again after launch.
+
+| Input | SHA-256 |
+| --- | --- |
+| Core 0.1.0 | `800c1b0aefa31113513ee00341c691a71f6af7487ba29789b21403a0cfe91b3d` |
+| Voice Adapter 0.1.0 | `6495994bb10f71463a389b00c098c641c3228841ae0a44aef6fff97e6898976a` |
+| Whisper RU CPU 0.1.0 | `e834fd209c9cba46478ee9d2f2229293bfa4100695a0328d0f61cc03bace5119` |
+| Nonmodal demo subscriber | `c2248f6e2f3c56f6d93d3940091dedaa68d2d811cb6ee02a78cdecd242ebb3d9` |
+| SKSE64 2.3.1 for SE 1.7.104 | `7bad616ed360823a027f8828801d91e3a4aa2eacd952023af7f3e31adb2ae250` |
+| SKSEVR 2.0.12 for VR 1.4.15 | `f03df5d8663f2c9a781f830fb0809c63a9a0e3b626d6d1a96e38493f81a3c9ad` |
+| SE Address Library 13 | `be0c7c07fb63fd1c1403690d4797c7a8fdf8799118acceb605f285d7b0ee055f` |
+| VR Address Library 0.328.0 | `d17c093be1c4c053df4b83a5b85d1731705327a1748b4582a7b47a08e1660130` |
+| Skyrim VR ESL Support 1.3.2 | `f432da9b073b9edea39b368c9c0028d876208b531eacc1d367d68ff0e1e073f1` |
+| Realm of Lorkhan 4.2 | `c20c24e3f3314fa1e96aa212508d4dbeee03a4b4c0ec21bc67cfd15337c9ba77` |
+| DevBench 1.44.0 | `b678d84bafbbe13be97ab7c2d490564ca28bbd41237ada6afea8dc7e4ad36b0f` |
+| Paced WAV, lead 55 seconds, recorded phase 21 | `1ec88a3c14510f213f942e259e2505afa640747d687689749537366ab4bdc1fc` |
+
+Autotest 0.7.0 (`01ce85f`) with the private Speech Broker adapter used
+Launch Queue 0.6.0, `--queue-timeout 5400`, MO2 API Bridge 2.7.0
+(`41e202c`) and DevBench 1.44.0. The VR test used the original
+`openvr_api.dll` (`d079238dae5a`, SHA-256 prefix) with the virtual driver
+from `driver-dedb8ab.zip` (SHA-256
+`4a4015b710e0b764f4d61ad642e3e3dbba59e5100749e43e7853e1f4e6fe41bd`).
+The Autotest installation owner temporarily cleared OpenComposite and
+confirmed the original deployment was restored after the series.
+
+A first VR check of the earlier package at `2ae1db5` loaded only the six
+base masters. MO2 reported all three ESPs as active, but DevBench's
+runtime list contained none of them. The game entered the Tamriel intro
+and missed the required scene. All three ESPs have a 1.71 header. Adding
+only the separate ESL Support package above SKSEVR gave all nine runtime
+entries, RealmLorkhan (0x0601A5C6) and the matching Papyrus response.
+The edition-specific instructions were then updated in all three packages.
+The new files were reinstalled. The only changed member of each was
+`Setup.md`.
+
+The first check uses the documented player setting `adapters.listen=false`.
+The second uses the four file-only settings from `game_check.py` with
+the original 2500 ms Turbo budget, beam 5 and automatic CPU threads.
+The developer-only demo has no input overrides. No microphones, speakers,
+physical headsets, injected transcripts or manual bids were used.
+The WAV check is diagnostic. It does not qualify live device input.
+
+| Check | SE 1.7.104, QASmoke | VR 1.4.15, RealmLorkhan |
+| --- | --- | --- |
+| Paused listener | 42 file providers | 45 providers and two verified absences |
+| Turbo from WAV | 43 file providers | 46 providers and two verified absences |
+| Core and demo in MO2 | 10, 11 | 7, 8 after Realm at 6 |
+| “Закрой дверь” | 1495 ms, DemoGreedy | 1542 ms, DemoGreedy |
+| “Дверьми не хлопай” | 1538 ms, no bids | 1563 ms, no bids |
+| “Не закрывай дверь” | 1493 ms, no bids | 1591 ms, no bids |
+| “Проверка связи” | 1517 ms, DemoShared | 1514 ms, DemoShared |
+
+The two VR paths checked for absence were the OpenComposite input DLL
+and the OpenVR root override in the session's virtual filesystem.
+All four launches delivered the requested Papyrus event exactly once.
+Both recordings completed 1,334,274 frames each, with eight complete
+passes, four publications, both prohibitions intact, two zero-score
+auctions without bids and a tie on the radio check. The silence probe
+returned text in both games. Its output stayed isolated from all four
+deliveries. Timings are model latencies for the reported records.
+
+All four final runs exited normally with code 0, `restored=true`,
+`restoreErrors=[]`, `originalSaves=unchanged` and
+`launchNoticeClosed=true`. Temporary profiles were absent after exit.
+The temporary source profiles and separate mods were removed under
+maintenance tickets. The three existing SE and nineteen VR profiles
+retained the same mod lists, plugin lists, load order and profile settings.
+
 ### Local checks on 2026-12-27 (UTC)
 
 Autotest 0.6.0a6, CPU, recorded Russian command “Закрой дверь.”, no devices.
