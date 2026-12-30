@@ -19,6 +19,7 @@
 // that move between passes. Only fill them from a real alignment to the audio.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -73,6 +74,20 @@ namespace WhisperRu::Child
 			std::string                        modelId;
 			std::int32_t                       beamSize{ 5 };
 			std::int32_t                       threads{ 0 };
+
+			int InferenceThreads(unsigned logical) const
+			{
+				if (threads > 0) {
+					return threads;
+				}
+				// Keep the previous cap for Small and GPU profiles. Turbo's
+				// CPU encoder scales further on large hosts, but Skyrim and
+				// the fast model still need time on the same processor.
+				if (device == "cpu" && modelId == "whisper-ru-turbo" && logical > 16) {
+					return static_cast<int>(std::min(16u, logical / 2));
+				}
+				return static_cast<int>(std::min(8u, logical ? logical : 4u));
+			}
 		};
 
 		virtual ~Recogniser() = default;

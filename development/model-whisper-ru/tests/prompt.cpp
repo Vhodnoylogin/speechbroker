@@ -86,8 +86,43 @@ int main()
 		"vocabulary reset left stale words");
 
 	options.modelId = "whisper-ru-turbo";
+	options.device = "cpu";
+	check(options.InferenceThreads(0) == 4 && options.InferenceThreads(1) == 1 &&
+	      options.InferenceThreads(8) == 8 && options.InferenceThreads(16) == 8 &&
+	      options.InferenceThreads(24) == 12 && options.InferenceThreads(32) == 16 &&
+	      options.InferenceThreads(128) == 16, "Turbo CPU automatic thread cap");
+	options.threads = 3;
+	check(options.InferenceThreads(32) == 3, "explicit CPU thread count");
+	options.threads = 0;
+	options.device = "cuda";
+	check(options.InferenceThreads(32) == 8, "GPU thread cap");
+	options.device = "cpu";
+	options.modelId = "whisper-ru-small";
+	check(options.InferenceThreads(32) == 8, "Small thread cap");
+	options.modelId = "whisper-ru-turbo";
 	prompt.Set(options, input);
 	const auto original = prompt.list;
+	const std::vector<std::string> pair{ "пока иди за мной", "", "пока не иди за мной", "дай мне этот меч" };
+	prompt.Set(options, pair);
+	std::vector<float> gated(10240, 0.0f);
+	gated.insert(gated.end(), 6400, 240 * unit);
+	const auto choice = prompt.Select(gated);
+	check(choice.text == "пока не иди за мной... пока иди за мной... дай мне этот меч..." &&
+	      choice.skip == 0 && !choice.allowReview, "equal alternatives must retain their original order and clock");
+	gated.front() = unit;
+	check(prompt.Select(gated).text == choice.text && prompt.Select(gated).skip == 0, "dither changed the selection");
+	auto noisy = gated;
+	std::fill_n(noisy.begin(), 10240, 12 * unit);
+	check(prompt.SoftLead(noisy) && prompt.Select(noisy).text == choice.text && prompt.Select(noisy).skip == 0,
+		"background noise must not reopen the alternatives or remove samples");
+	check(prompt.Select(quiet).text == choice.text, "retain closed alternatives on a quiet onset");
+	prompt.Set(options, { " ИМЯ! ", " ", "стой", "где ты? ", "жди…" });
+	check(prompt.First() == "где ты? ИМЯ! стой... жди…", "keep case and punctuation in the CPU vocabulary");
+	prompt.Set(options, { "Слово" });
+	check(prompt.First() == "Слово", "single hint or stale alternatives");
+	options.device = "cuda";
+	prompt.Set(options, input);
+	check(prompt.First() == original, "keep GPU behavior");
 	auto padded = quiet;
 	padded.resize(29000);
 	padded.insert(padded.begin(), 117, 0.0f);

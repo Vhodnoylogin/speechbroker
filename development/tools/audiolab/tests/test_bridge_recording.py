@@ -10,6 +10,22 @@ from check_bridge_pairs import verify
 
 
 class BridgeRecording(unittest.TestCase):
+    def test_noise_replaces_only_the_zero_prefix(self):
+        import numpy as np
+
+        source = np.array([0.0] * 256 + [1 / 32768, 0.25, 0.0, -0.5, 0.0], dtype="<f4")
+        for seed, peak in recording.NOISE:
+            out = recording.noisy_prefix(source, seed, peak)
+            self.assertEqual(len(out), len(source))
+            self.assertEqual(out[256:].tobytes(), source[256:].tobytes())
+            self.assertLessEqual(np.max(np.abs(out[:256])) * 32768, peak)
+            self.assertEqual(bool(out[:256].any()), bool(peak))
+            self.assertEqual(out.tobytes(), recording.noisy_prefix(source, seed, peak).tobytes())
+        self.assertFalse(source[:256].any())
+        for audio in (source[:256], source[256:]):
+            with self.assertRaises(RuntimeError):
+                recording.noisy_prefix(audio, 0, 1)
+
     def setUp(self):
         self.yes, self.no = recording.PAIR
         self.rows = [(kind, self.no, text, 10) for kind, text in (
@@ -56,6 +72,16 @@ class BridgeRecording(unittest.TestCase):
         self.assertEqual(host.call_args_list[0].args,
                          ("host", ("рискуй", "не рискуй"), [("Рискуй!", "рискуй"), ("Мирискуй.", None)]))
         self.assertEqual(host.call_args_list[-1].args[2][-1], (".", None))
+
+    def test_noise_regression_distinguishes_safe_refusal_from_marker_preservation(self):
+        heard = [("affirmative", self.yes, self.yes, 10), ("negative", self.no, self.no, 10)]
+        with patch.object(recording, "run_host"):
+            pairs = [recording.PAIR] * 2
+            result = recording.verify_pairs("host", pairs, heard * 2, require_markers=True)
+            self.assertEqual(result["exact"], 4)
+            with self.assertRaisesRegex(RuntimeError, "Marker error"):
+                recording.verify_pairs("host", pairs, heard + [heard[0], ("negative", self.no, ".", 10)],
+                                       require_markers=True)
 
     def test_paired_check_requires_distinct_ordered_inputs(self):
         readings = [("affirmative", self.yes, self.yes, 10), ("negative", self.no, self.no, 10)]

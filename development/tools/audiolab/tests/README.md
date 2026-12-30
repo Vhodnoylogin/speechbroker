@@ -36,6 +36,21 @@ the same 17.152 seconds of audio and produced the same reply WAV.
 The 1600 ms end-of-speech pause precedes input close. Device latency,
 room acoustics and concurrent game load remain outside these numbers.
 
+### Autotest integration with Voice v1 preview r4
+
+Skyrim Autotest reported 24/24 checks through its packed MCP client
+at `a11871a` and the r4 archive (`ad53f698184f`, SHA-256 prefix).
+Each model returned the intended meaning for ten independent replies
+and rejected both playback copies as incomplete. Median warm request
+times were 1878.5 ms for Small and 4916.5 ms for Turbo. This measurement
+includes the spoken prompt and simulated capture. It cannot be compared
+directly to the input-close figures above. The test used memory streams.
+
+The client for two-way voice moved to Autotest's `dev/voice-control`.
+Use that checkout for these tests. The game test runner is independent
+of this client. An installed Autotest 0.7.0 core alone does not provide
+the two-way voice session tested here.
+
 ## Delayed playback in a spoken turn, 2026-12-30 UTC
 
 The memory driver can route playback back to input one second after the
@@ -829,6 +844,50 @@ The same child with Small and the sorted demo still lost the marker on
 the first three isolated inputs. On the adapter window, all 52 sampled
 reads kept “не” in place but missed the verb. The 20 queued replies
 kept their markers and only the identical pair reused an answer.
+
+### CPU Turbo with both command forms, 2026-12-30 UTC
+
+Use the self-contained [CPU preview](../../../docs/preview-build.md)
+with the real child and `speechbroker-host`. Run these checks from this
+directory with the local voice interpreter. Each test starts its own
+child. The host reads the child's transcript without text corrections.
+
+```powershell
+$models = Join-Path $data 'SKSE/Plugins/speechbroker/models/whisper-ru'
+$common = @($bridgeHost, '--child', "$models/child/SpeechBrokerWhisperChild.exe",
+            '--library', "$models/child/whisper.dll", '--weights', "$models/weights/whisper-ru-turbo",
+            '--config', $audioConfig)
+foreach ($kind in 'pair', 'demo') {
+    python -IB check_bridge_recording.py @common --hints $kind
+    if ($LASTEXITCODE) { throw "Recording check failed for $kind" }
+}
+foreach ($set in 'main', 'validation') {
+    python -IB check_bridge_recording.py @common --synthesized $set
+    if ($LASTEXITCODE) { throw "Pair check failed for $set" }
+}
+python -IB check_bridge_recording.py @common --prefix-noise
+if ($LASTEXITCODE) { throw 'Noise changed a negation or bid' }
+```
+
+The Q4_K child originally inserted “не” into “Пока иди за мной” when
+the negative alternative came last. Keeping only 400 ms of the prefix
+was sensitive to noise. The CPU prompt now lists the longer alternatives
+first, in stable order for equal word counts. It closes each alternative.
+The quiet-onset detector can change alignment of exact zero padding.
+It cannot switch between two different lists when dither becomes audible.
+No decision depends on the decoded words.
+
+The noise test uses Irina Medium and two pairs, “Пока иди за мной” and
+“Дверьми хлопай”, each with its corresponding prohibition. It changes only
+the digital silence before speech. Ten variants per phrase include silence
+and two seeds at the two-unit boundary. These are 40 placements of four
+synthetic takes. With an open last alternative and the old quiet prompt,
+six prohibitions became “Двери мини хлопай” and received no bid. With the
+closed alternatives all 20 affirmative and 20 negative readings matched
+the intended command, including the marker position. Only 25/40 were
+word-for-word matches after normalization. The noise test fails on a
+missing marker even if the bridge safely abstains. It does not cover
+noise during speech, a room microphone or arbitrary free dictation.
 
 ### Rejected CPU shortcut
 

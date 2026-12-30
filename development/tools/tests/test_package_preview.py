@@ -74,14 +74,14 @@ class PreviewTests(unittest.TestCase):
         weights = self.root / "weights"
         for recipe, name in (("whisper-ru-small", "whisper-ru-small"), ("whisper-ru", "whisper-ru-turbo")):
             (model / "models" / (recipe + ".json")).write_text(
-                '{"weights":"weights/' + name + '","requireSums":true}')
+                '{"weights":"weights/' + name + '","requireSums":true,"enabled":true,"child":{"device":"cuda"}}')
             directory = model / "weights" / name
             directory.mkdir(parents=True)
             (directory / "SHA256SUMS").write_text(hashlib.sha256(b"valid").hexdigest() + "  test.bin")
             (weights / name).mkdir(parents=True)
             binary = weights / name / "test.bin"
             binary.write_bytes(b"valid")
-        args = SimpleNamespace(native=self.root, backend=self.root, weights=None)
+        args = SimpleNamespace(native=self.root, backend=self.root, weights=None, turbo_q4_k=None)
         with patch.object(preview, "MODEL", model), patch.object(preview, "runtime_files", return_value={}), \
                 patch.object(preview, "deploy", return_value={"childRel": "child", "ownRel": "mod"}):
             thin = preview.model_files(args)
@@ -93,6 +93,25 @@ class PreviewTests(unittest.TestCase):
                                                      "mod/weights/whisper-ru-turbo/test.bin"})
             binary.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "Incorrect model file"):
+                preview.model_files(args)
+            args.turbo_q4_k = self.root / "converted.bin"
+            args.turbo_q4_k.write_bytes(b"quantized")
+            sums = model / "weights/whisper-ru-turbo/SHA256SUMS.q4_k"
+            sums.write_text(hashlib.sha256(b"quantized").hexdigest() + "  turbo-q4_k.bin")
+            cpu = preview.model_files(args)
+            turbo = json.loads(cpu["mod/whisper-ru.json"])
+            self.assertTrue(turbo["enabled"])
+            self.assertEqual(turbo["child"]["device"], "cpu")
+            self.assertFalse(json.loads(cpu["mod/whisper-ru-small.json"])["enabled"])
+            self.assertEqual(cpu["mod/weights/whisper-ru-turbo/SHA256SUMS"], sums)
+            self.assertEqual(cpu["mod/weights/whisper-ru-turbo/turbo-q4_k.bin"], args.turbo_q4_k)
+            self.assertNotIn("mod/weights/whisper-ru-turbo/test.bin", cpu)
+            self.assertTrue(json.loads(full["mod/whisper-ru-small.json"].read_text())["enabled"])
+            args.turbo_q4_k.write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "Incorrect model file"):
+                preview.model_files(args)
+            args.weights = None
+            with self.assertRaisesRegex(ValueError, "Small weights"):
                 preview.model_files(args)
 
     def test_source_inventory_includes_build_inputs_and_portable_sdk_paths(self):

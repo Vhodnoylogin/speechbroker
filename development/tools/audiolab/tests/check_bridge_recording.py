@@ -6,7 +6,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_bridge_pairs import run_host
-from compare_native import DEMO, LAB, check, corpus_readings, input_readings, vocabulary_frame, wire
+from compare_native import (DEMO, LAB, aligned, check, contrasts, corpus_readings, exchange_audio,
+                            input_readings, vocabulary_frame, wire)
 from audiolab.calibrate import words
 from dialogue_examples import CHECK_PAIRS, NEGATION_PAIRS, marker_positions
 
@@ -18,6 +19,37 @@ def commands(pair):
 # Use the same spelling in the subscriber and in the sorted model hints.
 RECORDED = next(pair for pair in NEGATION_PAIRS if pair[1] == "Дверьми не хлопай.")
 PAIR = commands(RECORDED)
+FOLLOW = next(pair for pair in NEGATION_PAIRS if pair[0] == "Пока иди за мной.")
+NOISE = ((10, 0), (1, 1), (10, 2), (2, 2), (3, 4), (0, 12), (4, 30), (20, 60), (15, 100), (14, 160))
+
+
+def noisy_prefix(pcm, seed, peak):
+    """Replace only exact leading zeros. Leave the entire utterance and clock alone."""
+    import numpy as np
+
+    signals = np.flatnonzero(pcm)
+    check(len(signals) and signals[0] > 0, "Expected digital silence before speech")
+    samples = np.array(pcm, dtype="<f4", order="C", copy=True)
+    count = signals[0]
+    samples[:count] = np.random.default_rng(seed).integers(-peak, peak + 1, count) / 32768
+    return samples
+
+
+def noise_readings(voice, child, logs, limit):
+    rows, pairs = [], []
+    for pair in (FOLLOW, RECORDED):
+        hints = sorted(commands(pair))
+        wire.exchange(child, None, logs, vocabulary_frame(hints))
+        takes = [(kind, aligned(pcm), reference) for kind, pcm, reference in contrasts(voice, [pair], [])]
+        for seed, peak in NOISE:
+            pairs.append(pair)
+            for kind, pcm, ref in takes:
+                wave = noisy_prefix(pcm, seed, peak)
+                check(len(wave) <= limit, "Noisy prefix test exceeds the model limit")
+                key = len(rows) + 1
+                text, ms = exchange_audio(child, logs, wave, key, key, 1, True)
+                rows.append((kind, ref, text, ms))
+    return pairs, rows
 
 
 def verify_readings(host, readings):
@@ -38,7 +70,7 @@ def verify_readings(host, readings):
     return kept
 
 
-def verify_pairs(host, pairs, readings):
+def verify_pairs(host, pairs, readings, *, require_markers=False):
     check(len(readings) == 2 * len(pairs), "Expected both sides of each pair")
     stats = Counter()
     for i, pair in enumerate(pairs):
@@ -57,6 +89,8 @@ def verify_pairs(host, pairs, readings):
         for label, (_, match) in zip(("affirmative", "negative"), expected):
             stats[label if match else "abstained"] += 1
     check(stats["affirmative"] and stats["negative"], "Expected awards for both polarities")
+    if require_markers:
+        check(not stats["abstained"], f"Marker error in {stats['abstained']} readings with prefix noise")
     return stats
 
 
@@ -70,6 +104,8 @@ def main():
     mode.add_argument("--hints", choices=("demo", "pair"), default="demo")
     mode.add_argument("--synthesized", choices=("main", "validation"),
                       help="Use both sides of every pair as equal hints for both readings")
+    mode.add_argument("--prefix-noise", action="store_true",
+                      help="Vary only pre-speech noise on two pairs with known confusions")
     parser.add_argument("--config", type=Path, default=LAB / "audio.json", help="Piper configuration")
     args = parser.parse_args()
     files = dict(exe=args.child.resolve(strict=True), library=args.library.resolve(strict=True),
@@ -80,24 +116,27 @@ def main():
     with wire.owned(wire.start_child(files, model_id=model, threads=0)) as child:
         logs = []
         hello = wire.checked_hello(child, logs, model)
-        if args.synthesized:
+        if args.synthesized or args.prefix_noise:
             from audiolab.voice import Voice
 
-            validation = args.synthesized == "validation"
             voice = Voice(args.config.resolve())
-            readings = list(corpus_readings(voice, child, logs, hello["maxSamples"], validation,
-                                            pair_vocabulary=True))
+            if args.prefix_noise:
+                pairs, readings = noise_readings(voice, child, logs, hello["maxSamples"])
+            else:
+                validation = args.synthesized == "validation"
+                pairs = CHECK_PAIRS if validation else NEGATION_PAIRS
+                readings = list(corpus_readings(voice, child, logs, hello["maxSamples"], validation,
+                                                pair_vocabulary=True))
         else:
             hints = DEMO if args.hints == "demo" else sorted(PAIR)
             wire.exchange(child, None, logs, vocabulary_frame(hints))
             readings = list(input_readings(child, logs, hello["maxSamples"]))
         wire.exchange(child, None, logs, wire.frame(wire.BYE))
         check(wire.ended(child, 20) == 0, "Child did not exit cleanly")
-    if args.synthesized:
-        pairs = CHECK_PAIRS if validation else NEGATION_PAIRS
+    if args.synthesized or args.prefix_noise:
         print(f"{model}, {len(readings)} readings, checking bids for {len(pairs)} pairs", flush=True)
-        stats = verify_pairs(args.host, pairs, readings)
-        print(f"PASS {model} {args.synthesized}, {stats['exact']} exact transcripts, "
+        stats = verify_pairs(args.host, pairs, readings, require_markers=args.prefix_noise)
+        print(f"PASS {model} {args.synthesized or 'prefix noise'}, {stats['exact']} exact transcripts, "
               f"{stats['affirmative']} affirmative and {stats['negative']} negative awards, "
               f"{stats['abstained']} without bids, no opposite bids")
         return
