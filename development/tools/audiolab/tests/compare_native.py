@@ -42,10 +42,12 @@ def aligned(pcm):
 
 
 def quiet_lead(pcm):
-    """Select the native 300 ms soft-onset group without consulting the transcript."""
+    """Select short Turbo inputs with a soft onset, independent of the transcript."""
     import numpy as np
 
-    if not 5120 <= len(pcm) <= 32000:
+    # Count all nonzero samples, including dither, against the duration
+    # limit. The energy measurement alone ignores up to two PCM16 units.
+    if len(pcm) < 5120 or (len(pcm) > 32000 and np.any(pcm[:-32000])):
         return False
     audible = np.flatnonzero(np.abs(pcm) > 2 / 32768)
     if not len(audible):
@@ -120,7 +122,7 @@ def exchange_audio(child, logs, samples, turn_id, request_id, serial, final, *, 
 SAMPLED_OFFSETS = (*range(0, 320, 16), 10, 11, 21, 30, 31, 286)
 
 
-def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, align_onset=True):
+def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, clock="hop"):
     """Move the same human utterance across one adapter block, then repeat it as a final."""
     import numpy as np
     from audiolab.files import read_wav
@@ -134,7 +136,8 @@ def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, align_onset=T
         check(0 < len(samples) <= limit, "Recording outside model limits")
         # The gate moves by whole 320-sample frames, so the input
         # shift determines the position inside the 160-sample hop.
-        origin = (shift % 160 + 8) // 16 if align_onset else 0
+        skipped = {"hop": shift % 160, "onset": int(np.flatnonzero(samples)[0]), "buffer": 0}[clock]
+        origin = (skipped + 8) // 16
         for serial, name in ((1, "interim"), (2, "final")):
             request_id = (turn_id - 1) * 2 + serial
             result, ms = exchange_audio(child, logs, samples, turn_id, request_id, serial, serial == 2,
@@ -143,7 +146,7 @@ def phase_readings(child, logs, limit, offsets=SAMPLED_OFFSETS, *, align_onset=T
             yield name, reference, result, ms
 
 
-def input_readings(child, logs, limit):
+def input_readings(child, logs, limit, *, clock="buffer"):
     """Separate front padding, the end of the adapter window and their interaction."""
     import numpy as np
     from audiolab.files import read_wav
@@ -162,7 +165,8 @@ def input_readings(child, logs, limit):
     for index, (kind, wave) in enumerate(inputs, 1):
         samples = np.ascontiguousarray(wave, dtype="<f4")
         check(len(samples) <= limit, "Recording outside model limits")
-        text, ms = exchange_audio(child, logs, samples, index, index, 1, True)
+        origin = (lead + 8) // 16 if clock == "onset" and kind in ("lead", "both") else 0
+        text, ms = exchange_audio(child, logs, samples, index, index, 1, True, origin_ms=origin)
         yield kind, reference, text, ms
 
 
@@ -255,13 +259,14 @@ def run(worker, child, model_id, hints, *, validation=False, phases=(), queued=F
         wire.exchange(child, None, logs, vocabulary_frame(hints))
     totals = defaultdict(Counter)
     limit = hello["maxSamples"]
+    clocks = {"whisper-ru-small": "hop", "whisper-ru-turbo": "onset"}
+    clock = clocks.get(model_id, "buffer") if hints else "buffer"
     if phases:
-        align_onset = model_id == "whisper-ru-small" and bool(hints)
-        readings = phase_readings(child, logs, limit, phases, align_onset=align_onset)
+        readings = phase_readings(child, logs, limit, phases, clock=clock)
     elif queued:
         readings = queued_readings(child, logs, limit, vocabulary_frame(hints))
     elif inputs:
-        readings = input_readings(child, logs, limit)
+        readings = input_readings(child, logs, limit, clock=clock)
     else:
         readings = corpus_readings(worker, child, logs, limit, validation, pair_vocabulary=pair_vocabulary,
                                    quiet=quiet)

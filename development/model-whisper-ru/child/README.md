@@ -100,6 +100,22 @@ child does not keep the pair while waiting for the next request header.
 The final has its own ID and serial. Zero child inference time means that
 no extra decode ran. The shim still measures the full response latency.
 
+## Russian Turbo vocabulary
+
+With `whisper-ru-turbo`, language `ru` and a vocabulary, the same quiet
+onset test measures up to two seconds **after** the leading run of exact
+zeros. Dither still counts towards that duration. On a quiet onset the
+decoder skips just those zeros and restores their duration to both ends
+of every fragment. A one-sample shift in a padded recording should not
+change the first sample presented to Turbo.
+
+For this single read the child closes the comma list with a period, keeping
+the order, case and spacing of the hints. A list ending in `.`, `!`, `?` or
+`…` keeps its punctuation. Empty lists and lists ending in a comma, colon
+or semicolon retain their original input and prompt. Other onsets use
+the existing path. See the [offline comparison](../../tools/audiolab/tests/README.md#native-turbo-with-quiet-onsets)
+for the measured scope and remaining errors.
+
 ## What is here
 
 The protocol, the framing, the exit codes, the parent watchdog, the binary-mode pipes, the argument

@@ -444,15 +444,13 @@ namespace WhisperRu::Child
 
 				using Clock = std::chrono::steady_clock;
 				const auto began = Clock::now();
-				const bool keepList = m_prompt.SoftLead(a_samples);
-				const auto& first = keepList ? m_prompt.list : m_prompt.First();
 				static_assert(WHISPER_HOP_LENGTH == VocabularyPrompt::hop);
-				const auto skip = keepList ? VocabularyPrompt::AlignedStart(a_samples) : 0;
-				if (!Decode(a_samples, first, a_pieces, a_failed, skip)) {
+				const auto first = m_prompt.Select(a_samples);
+				if (!Decode(a_samples, first.text, a_pieces, a_failed, first.skip)) {
 					return false;
 				}
 				const auto took = std::chrono::ceil<std::chrono::milliseconds>(Clock::now() - began);
-				if (!keepList && m_prompt.Review(a_pieces, took, a_deadlineMs)) {
+				if (first.allowReview && m_prompt.Review(a_pieces, took, a_deadlineMs)) {
 					std::vector<Piece> original;
 					if (!Decode(a_samples, m_prompt.list, original, a_failed)) {
 						a_pieces.clear();
@@ -515,8 +513,8 @@ namespace WhisperRu::Child
 					return false;
 				}
 
-				// The adapter measures from the original buffer, even when
-				// the first mel frame starts a fraction of a hop later.
+				// The adapter measures from the original buffer, including
+				// all digital padding skipped for this decode.
 				constexpr auto perMs = WHISPER_SAMPLE_RATE / 1000;
 				const auto originMs = static_cast<std::int32_t>((a_skip + perMs / 2) / perMs);
 				const int count = m_api.segments(m_context);

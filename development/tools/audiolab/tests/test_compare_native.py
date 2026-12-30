@@ -21,6 +21,10 @@ class NativeComparison(unittest.TestCase):
         self.assertFalse(bench.quiet_lead(np.r_[low[320:], high, high]))
         self.assertFalse(bench.quiet_lead(np.zeros(32000)))
         self.assertFalse(bench.quiet_lead(np.pad(signal, (0, 32001 - len(signal)))))
+        padded = np.pad(signal, (5120, 32000 - len(signal)))
+        self.assertTrue(bench.quiet_lead(padded))
+        padded[5119] = -1 / 32768
+        self.assertFalse(bench.quiet_lead(padded))
 
     def test_quiet_recordings_are_unmodified_adapter_windows_without_synthesis(self):
         from dialogue_examples import negations
@@ -79,8 +83,9 @@ class NativeComparison(unittest.TestCase):
         self.assertNotEqual(bench.DEMO, bench.wire.PROBE_VOCABULARY)
         pcm = read_wav(bench.LAB / "takes/inside-word.wav")
         with patch.object(bench, "exchange_audio", return_value=("Дверьми не хлопай.", 1)) as submit:
-            frames = list(bench.input_readings(None, [], 320000))
+            frames = list(bench.input_readings(None, [], 320000, clock="onset"))
         self.assertEqual([row[0] for row in frames], ["raw", "lead", "end", "both"])
+        self.assertEqual([call.kwargs["origin_ms"] for call in submit.call_args_list], [0, 320, 0, 320])
         for i, call in enumerate(submit.call_args_list, 1):
             self.assertEqual(call.args[3:], (i, i, 1, True))
         raw, lead, end, both = [call.args[2] for call in submit.call_args_list]
@@ -92,11 +97,12 @@ class NativeComparison(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no longer isolates"):
                 list(bench.input_readings(None, [], 320000))
 
-    def test_only_russian_small_with_hints_offsets_the_fragment_clock(self):
-        for folder, hints, shifted in (
-            ("whisper-ru-small", bench.DEMO, True),
-            ("whisper-ru-turbo", bench.DEMO, False),
-            ("whisper-ru-small", (), False),
+    def test_profile_and_vocabulary_select_fragment_clock(self):
+        for folder, hints, clock in (
+            ("whisper-ru-small", bench.DEMO, "hop"),
+            ("whisper-ru-turbo", bench.DEMO, "onset"),
+            ("whisper-ru-small", (), "buffer"),
+            ("whisper-ru-turbo", (), "buffer"),
         ):
             model = bench.wire.profile_for(Path("local") / folder, default="whisper-ru-small")
             self.assertEqual(model, folder)
@@ -105,7 +111,19 @@ class NativeComparison(unittest.TestCase):
                  patch.object(bench, "phase_readings", return_value=()) as readings, \
                  patch.object(bench.wire, "ended", return_value=0):
                 bench.run(None, None, model, hints, phases=(10,))
-                self.assertEqual(readings.call_args.kwargs["align_onset"], shifted)
+                self.assertEqual(readings.call_args.kwargs["clock"], clock)
+
+    def test_turbo_uses_the_full_digital_lead_on_interim_and_final(self):
+        import numpy as np
+
+        offsets = (10, 31, 240, 286)
+        with patch.object(bench, "exchange_audio", return_value=("Дверьми не хлопай.", 1)) as submit:
+            frames = list(bench.phase_readings(None, [], 320000, offsets, clock="onset"))
+        self.assertEqual(len(frames), 2 * len(offsets))
+        for call in submit.call_args_list:
+            zeros = int(np.flatnonzero(call.args[2])[0])
+            self.assertGreater(zeros, 160)
+            self.assertEqual(call.kwargs["origin_ms"], (zeros + 8) // 16)
 
     def test_nonempty_and_refused_are_distinct(self):
         stats = Counter()
@@ -213,7 +231,7 @@ class NativeComparison(unittest.TestCase):
                 with patch.object(bench, "exchange_audio", count_read):
                     count = sum(1 for _ in bench.phase_readings(None, [], 320000, range(320)))
                     self.assertEqual((count, len(ids)), (640, 640))
-                    unaligned = list(bench.phase_readings(None, [], 320000, [10], align_onset=False))
+                    unaligned = list(bench.phase_readings(None, [], 320000, [10], clock="buffer"))
                 with patch.object(bench, "exchange_audio", return_value=("Дверьми не хлопай.", 0)):
                     with self.assertRaisesRegex(RuntimeError, "reused a reading"):
                         list(bench.phase_readings(None, [], 320000, [10]))
