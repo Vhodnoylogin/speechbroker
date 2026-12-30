@@ -1,0 +1,74 @@
+# Native preview build
+
+These are the sources for Speech Broker 0.1.0. The build produces three SKSE
+plugins and a separate Whisper child. Use an x64 Visual Studio 2026 developer
+PowerShell, a current CMake with Ninja and Python 3.12. Work in a short, fresh
+path. The source bundle contains the C++ dependencies under `upstream`.
+
+From the root of the extracted source bundle, build the dependency prefix.
+Do not point this at an existing installation. The Windows SDK must include
+the shader compiler for DirectXTK.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+chcp.com 65001
+$here = $PWD.Path
+$out = "$here/build"
+$prefix = "$out/prefix"
+$flags = @('-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
+    '-DCMAKE_POLICY_VERSION_MINIMUM=3.10','-DBUILD_SHARED_LIBS=OFF','-DBUILD_TESTING=OFF',
+    "-DCMAKE_INSTALL_PREFIX=$prefix","-DCMAKE_PREFIX_PATH=$prefix")
+$projects = [ordered]@{
+    directxmath = @('-DBUILD_XDSP=OFF','-DBUILD_SHMATH=OFF')
+    directxtk = @('-DBUILD_TOOLS=OFF')
+    fmt = @('-DFMT_TEST=OFF','-DFMT_DOC=OFF','-DFMT_INSTALL=ON')
+    'nlohmann-json' = @('-DJSON_BuildTests=OFF','-DJSON_Install=ON')
+    rapidcsv = @('-DRAPIDCSV_BUILD_TESTS=OFF')
+    spdlog = @('-DSPDLOG_FMT_EXTERNAL=ON','-DSPDLOG_BUILD_EXAMPLE=OFF',
+        '-DSPDLOG_BUILD_TESTS=OFF','-DSPDLOG_INSTALL=ON','-DSPDLOG_NO_TZ_OFFSET=ON')
+}
+foreach ($p in $projects.Keys) {
+    $opts = $projects[$p]
+    cmake -S "upstream/$p" -B "$out/dep-$p" @flags @opts
+    if ($LASTEXITCODE) { throw "Cannot configure $p" }
+    cmake --build "$out/dep-$p" --target install --parallel 4
+    if ($LASTEXITCODE) { throw "Cannot install $p" }
+}
+```
+
+The three plugin projects use CommonLibSSE NG 9.1.0 with OpenVR and
+SE/AE/VR support. The SDK source is based on revision
+`a898f469851c464d05137bb74b069dd234897643`. Refer to its `COPYING.txt`
+and `EXCEPTIONS.md`. The standalone child uses the vendored whisper.cpp
+b5130 headers and loads its CPU backend at runtime. The source distribution
+uses relative SDK paths under development. No installed copy of MO2 is needed.
+
+```powershell
+$flags = @('-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
+    '-DBUILD_TESTING=ON','-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
+    "-DCMAKE_PREFIX_PATH=$prefix","-DSPEECHBROKER_COMMONLIB_DIR=$here/upstream/commonlib",
+    '-DCOMMONLIB_ENABLE_IPO=OFF')
+foreach ($part in 'bridge','adapter-voice','model-whisper-ru','model-whisper-ru/child') {
+    $dest = Join-Path $out (Split-Path $part -Leaf)
+    cmake -S "development/$part" -B $dest @flags
+    if ($LASTEXITCODE) { throw "Cannot configure $part" }
+    cmake --build $dest --parallel 4
+    if ($LASTEXITCODE) { throw "Cannot build $part" }
+    ctest --test-dir $dest --output-on-failure
+    if ($LASTEXITCODE) { throw "Tests failed in $part" }
+    if ($part -eq 'bridge') {
+        $flags += "-DSPEECHBROKER_COMMONLIB_LIBRARY=$dest/commonlib/CommonLibSSE.lib"
+    }
+}
+```
+
+Compile both UTF-8 BOM files in `development/bridge/papyrus` with the Creation
+Kit Papyrus compiler, `TESV_Papyrus_Flags.flg`, matching game and SKSE script
+imports, and the local Papyrus source folder on its import path. The plugin
+record source in `development/bridge/esp/source` uses Spriggit.Yaml.Skyrim
+0.41.0. For translations use the included `build-localization.py` with
+`--source` pointing to the component's localization directory, `--no-header`,
+`--out` pointing to Interface/Translations, and `--name SpeechBroker` or
+`--name SpeechBrokerVoiceAdapter`. The Whisper module reads its UTF-8 tables
+directly. No game executable, Creation Kit, SKSE installation or model data
+is included in the native source download.

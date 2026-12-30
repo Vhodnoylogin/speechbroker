@@ -17,6 +17,7 @@ set(CMAKE_SKIP_INSTALL_RULES ON)
 # of the same file the lay-out scripts use.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/build.json" SPEECHBROKER_BUILD_JSON)
 string(JSON SPEECHBROKER_SDK GET "${SPEECHBROKER_BUILD_JSON}" deploy sdk)
+cmake_path(ABSOLUTE_PATH SPEECHBROKER_SDK NORMALIZE)
 if(NOT EXISTS "${SPEECHBROKER_SDK}/speechbroker-adapter.h")
     message(FATAL_ERROR
         "The contract of the bridge was not found: ${SPEECHBROKER_SDK}/speechbroker-adapter.h\n"

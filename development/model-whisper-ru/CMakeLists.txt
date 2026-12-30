@@ -39,6 +39,8 @@ string(JSON WHISPERRU_SDK ERROR_VARIABLE WHISPERRU_SDK_ERROR
        GET "${WHISPERRU_BUILD_JSON}" deploy sdk)
 if(WHISPERRU_SDK_ERROR)
     set(WHISPERRU_SDK "config/build.json has no deploy.sdk")
+else()
+    cmake_path(ABSOLUTE_PATH WHISPERRU_SDK NORMALIZE)
 endif()
 set(WHISPERRU_CONTRACT "${WHISPERRU_SDK}")
 if(NOT EXISTS "${WHISPERRU_CONTRACT}/speechbroker-voice-model.h")
