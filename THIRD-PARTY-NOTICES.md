@@ -1,20 +1,33 @@
 # Third-party notices
 
-Speech Broker links the following third-party code into its binaries. Each project
-keeps its own licence; the notices below are reproduced as those licences require.
-Speech Broker itself is MIT — see `LICENSE`.
+The original Speech Broker source is MIT licensed under `LICENSE`. The three
+SKSE DLLs in the SE 1.7.104 / VR 1.4.15 preview statically link CommonLibSSE
+NG 9.1.0. The combined binaries are distributed under GPL-3.0-or-later with
+the upstream exceptions, included as `COPYING.txt` and `EXCEPTIONS.md`.
+The native source archive on the same mod page contains the matching source,
+build configuration and dependency sources. The older MIT-only attribution
+for CommonLibSSE applies to the historical SDK, not to 9.1.0.
 
 | Project | Used by | Licence |
 |---|---|---|
-| [CommonLibSSE-NG](https://github.com/CharmedBaryon/CommonLibSSE-NG) | bridge, voice adapter | MIT |
-| [fmt](https://github.com/fmtlib/fmt) | bridge, voice adapter | MIT |
-| [spdlog](https://github.com/gabime/spdlog) | bridge, voice adapter | MIT |
-| [nlohmann/json](https://github.com/nlohmann/json) | bridge, voice adapter | MIT |
+| [CommonLibSSE NG](https://github.com/alandtse/CommonLibSSE-NG) | three SKSE plugins | GPL-3.0-or-later with upstream exceptions |
+| [OpenVR](https://github.com/ValveSoftware/openvr) | CommonLibSSE NG | BSD-3-Clause |
+| [DirectXMath](https://github.com/microsoft/DirectXMath), [DirectXTK](https://github.com/microsoft/DirectXTK) | CommonLibSSE NG | MIT |
+| [fmt](https://github.com/fmtlib/fmt) | three SKSE plugins | MIT |
+| [spdlog](https://github.com/gabime/spdlog) | three SKSE plugins | MIT |
+| [nlohmann/json](https://github.com/nlohmann/json) | three SKSE plugins | MIT |
 | [cpp-httplib](https://github.com/yhirose/cpp-httplib) | historical HTTP integration | MIT |
-| [rapidcsv](https://github.com/d99kris/rapidcsv) | bridge | BSD-3-Clause |
+| [rapidcsv](https://github.com/d99kris/rapidcsv) | CommonLibSSE NG | BSD-3-Clause |
 | [SKSE Menu Framework](https://github.com/QTR-Modding/SKSE-Menu-Framework-3-Example) header | bridge | MIT |
+| [whisper.cpp and GGML](https://github.com/ggml-org/whisper.cpp/releases/tag/b5130) | Whisper RU child and CPU backend | MIT |
+| [OpenAI Whisper](https://github.com/openai/whisper) in [GGML format](https://huggingface.co/ggerganov/whisper.cpp) | optional Small and Large v3 Turbo model files | MIT |
 
-## MIT (CommonLibSSE-NG, fmt, spdlog, nlohmann/json, cpp-httplib, SKSE Menu Framework)
+## MIT
+
+    Copyright (c) 2018 Ryan-rsm-McKenzie (original CommonLibSSE)
+    Copyright (c) 2023-2026 The ggml authors (whisper.cpp and GGML)
+    Copyright (c) 2022 OpenAI (Whisper)
+    Copyright (c) Microsoft Corporation (DirectXMath and DirectXTK)
 
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal
@@ -40,7 +53,7 @@ Yuji Hirose (cpp-httplib); Thiago Kaique (SKSE Menu Framework).
 
 ## BSD-3-Clause (rapidcsv)
 
-    Copyright (c) 2017-2025 Kristofer Berggren
+    Copyright (c) 2017-2026 Kristofer Berggren
     All rights reserved.
 
     Redistribution and use in source and binary forms, with or without

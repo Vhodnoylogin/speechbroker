@@ -27,6 +27,10 @@ adapters that offer those capabilities. The bundled game Voice Adapter handles
 recognition. Skyrim Autotest uses a separate [Audiolab voice worker](development/tools/audiolab/docs/voice-worker.md)
 for Russian speech recognition and spoken replies outside the game.
 
+The 0.1.0 preview has a [player setup guide](development/docs/player-preview.md)
+and [packaging instructions](development/docs/preview-packaging.md).
+It still needs clean installation checks in both editions.
+
 ## Two divisions, and they do not coincide
 
 Speech Broker is **one system in one repository**, but what a person installs and what the broker is
