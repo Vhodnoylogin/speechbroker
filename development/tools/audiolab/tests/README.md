@@ -4,6 +4,38 @@ See [worker setup and commands](../docs/voice-worker.md). Use the isolated
 worker and a disposable directory outside Git. No test here needs a game,
 microphone, speakers, a cloud service or a real conversation.
 
+## Turbo CPU turn latency, 2026-12-30 UTC
+
+Run `python -IB tests/measure_turn.py --config <local-cpu-profile.json>`
+with the worker interpreter. Use the same Russian voice, model and pause
+for both runs. Set `workerCpuThreads` to 0 for the library default, then
+omit the key for automatic selection. Unset `OMP_NUM_THREADS` for this
+comparison. The probe uses 44.1 kHz memory streams and five distinct
+Irina Medium responses, including three negatives. It checks playback,
+the final transcript, negation markers and release of the shared lock.
+The driver consumes samples immediately. Input and output durations are
+audio lengths. Only the guard and processing times use a wall clock.
+
+On a Ryzen 9 7950X (16 cores, 32 logical CPUs), Whisper Turbo int8,
+beam 3, the encoder accounted for over 90% of warm inference on five
+short recordings. Twelve CPU threads approached the performance of
+sixteen with more room for the game. No inference window was shortened.
+
+| Median or one-time cost in ms | Library default | Automatic (12 threads) |
+| --- | ---: | ---: |
+| ASR load once | 3039 | 3108 |
+| Warmup once after ASR load | 10375 | 8172 |
+| Render prompt | 43 | 44 |
+| Playback close to input start | 250 | 250 |
+| Input close to final response | 6258 | 4023 |
+| ASR within that interval | 6253 | 4020 |
+| Autotest client, seven warm WAV requests | 6459 | 4338 |
+
+All five normalized replies matched in each run. Both client runs used
+the same 17.152 seconds of audio and produced the same reply WAV.
+The 1600 ms end-of-speech pause precedes input close. Device latency,
+room acoustics and concurrent game load remain outside these numbers.
+
 ## Delayed playback in a spoken turn, 2026-12-30 UTC
 
 The memory driver can route playback back to input one second after the

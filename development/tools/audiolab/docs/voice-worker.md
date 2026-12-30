@@ -58,12 +58,17 @@ other software you execute.
 }
 ```
 
-The default is small, CPU int8. Set `workerCpuThreads` to a positive number
-of logical CPUs available on the machine to select the CTranslate2 thread
-count for this worker. Leave it at zero or omit it for the library default.
-The setting affects CPU recognition only and leaves other processes and
-Piper unchanged. Use `check_dialogue.py --measure` before choosing a value
-on hardware shared with the game.
+The default is Small on CPU with int8 weights. A positive `workerCpuThreads`
+sets the CTranslate2 thread count for this worker. An explicit zero, as in
+the example, uses the library default. This setting affects only CPU
+recognition and leaves Piper and other processes unchanged.
+
+For automatic tuning of `whisper-turbo` on CPU, **omit** `workerCpuThreads`.
+On hosts with at least 10 logical CPUs the worker uses half of them
+(rounded down), up to 12. On smaller hosts, with an existing
+`OMP_NUM_THREADS` setting or with other models, the library chooses.
+Compare timings on your system with Skyrim running before selecting a
+larger fixed value.
 
 For CPU Turbo, select `"workerModel": "whisper-turbo"` and put
 `"whisper-turbo": {"weights": "large-v3-turbo", "language": "ru"}` in
@@ -213,6 +218,20 @@ audio length. It includes local client checks and transfer, excludes WAV
 copying and warmup, and does not include player pauses or game actions.
 Both scripts accept `--config` to check another installed model.
 
+Run the following in a fresh process to measure five simulated Russian
+replies directly through `speakListen`.
+
+```powershell
+& $python -IB -X utf8 "$lab\tests\measure_turn.py" --config $config
+```
+
+The report separates ASR load, warmup after load and median times for
+rendering, the echo guard and recognition. `closeToFinalMs` runs from
+input close through echo detection and recognition. The input and output
+audio durations describe samples transferred in memory. The input
+already contains the closing pause. These durations do not measure a
+physical device or time inside the game.
+
 For a full client check, add `--loopback` to `check_dialogue.py`. A separate
 test process substitutes an in-memory driver before importing the provider.
 It exercises the real client, protocol, speech models and disposable
@@ -288,7 +307,7 @@ a null ID. Operations accept exactly the fields below.
 | Operation | Arguments | Result |
 |---|---|---|
 | `status` | `{}` | `asr`, `tts`, `audio`, `speakListen`, `languages`, `voices`, `model`, `issues` |
-| `warmup` | `{}` | `asr`, `tts`, `device`, `model`, `elapsedMs` |
+| `warmup` | `{}` | `asr`, `tts`, `device`, `model`, `elapsedMs`, optional `cpuThreads` on successful CPU ASR (0 for the library default) |
 | `devices` | `{}` | `inputs` and `outputs`, each a list of `{id,name}` |
 | `synthesize` | `text, voice, wav` | `wav, sampleRate, audioMs`, create-only |
 | `speak` | `text, voice, outputId` | `outputId, sampleRate, audioMs, played` after drain |
