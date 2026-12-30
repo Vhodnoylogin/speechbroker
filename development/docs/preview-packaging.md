@@ -27,6 +27,9 @@ The [player guide](player-preview.md) goes inside the three runtime files.
   The optional `--weights` root contains `whisper-ru-small` and
   `whisper-ru-turbo`. See the [model table](player-preview.md#verify-whisper-ru).
   Its two files must match the hashes in the repository.
+  For the self-contained CPU variant follow the
+  [Q4_K conversion instructions](preview-build.md#optional-cpu-weights)
+  and supply both `--weights` and `--turbo-q4-k`.
 
 ## Assemble
 

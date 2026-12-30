@@ -8,6 +8,13 @@ for player dialogue runs independently. Use a matching game installation for liv
 
 Use 64-bit Python 3.12+ on Windows and trusted source checkouts. Set $repos to the folder containing both repositories. Select a new local output outside the game, MO2, mods and profiles. The preparation command copies the executor and the explicitly named Python test adapter, records hashes and runs offline tests. It never launches the game.
 
+Use standalone CPython to launch the Autotest runner. On Windows the
+venv redirector can give the guardian's parent a different process ID
+from the one reported by the guardian. Autotest 0.7.0 then stops before
+setup with `Independent guardian exited before readiness (code 2)`.
+Keep the independent guardian enabled. The separate voice worker can
+still run in its own virtual environment.
+
 ```powershell
 $repos = (Resolve-Path ..).Path  # From the Speech Broker checkout
 $scratch = Join-Path (Split-Path $repos -Parent) 'Local'
@@ -73,7 +80,10 @@ python -IB prepare_installed.py --connect $connection --fixture $inputDir `
 ```
 
 Repeat `--dependency MOD FILE` for any additional input such as the VR
-start plugin. Files are relative to Data. The tool compares installed files
+start plugin. With Skyrim VR ESL Support, pin both `SKSE/Plugins/skyrimvresl.dll`
+and its winning `Scripts/Game.pex`. The VR verifier requires the actual
+runtime list to contain the core ESP before the demo ESP.
+Files are relative to Data. The tool compares installed files
 with ZIP members, verifies expected settings and both weight checksums,
 and pins runtime providers and plugin order. Only the DevBench configuration
 and, for a replay, the WAV are staged. Use `config-check`, the shared queue
