@@ -30,7 +30,10 @@ def messages(log, table, key, *fields):
         yield tuple(match[f"p{i}"] for i in range(len(fields)))
 
 
-def verify(log, frames, turns):
+def verify(log, frames, turns, *, model="small"):
+    if model not in ("small", "turbo"):
+        raise ValueError("Unknown replay model")
+    engine = "whisper-ru-" + model
     table = labels()
 
     def rows(name, *fields):
@@ -47,8 +50,8 @@ def verify(log, frames, turns):
     sent = rows("PROBE_SENT", text, num, num)
     invented = rows("MODEL_INVENTS", text)
     passed = rows("MODEL_PROBE_PASSED", text)
-    if (len(sent) != 1 or sent[0][0] != "whisper-ru-small" or sent[0][2] != "1000"
-            or invented + passed != [("whisper-ru-small",)]):
+    if (len(sent) != 1 or sent[0][0] != engine or sent[0][2] != "1000"
+            or invented + passed != [(engine,)]):
         raise ValueError("Expected one silence probe and one outcome")
 
     passes = rows("EARS_PASS", num, num, text, num, num, num)
@@ -88,13 +91,25 @@ def check_inputs(fixture, state):
             or len(observed) != len(actual) or expected != observed
             or expected.get(root / VOICE / "speech-test.wav") != digest(fixture / "speech-test.wav")):
         raise ValueError("Staged game inputs do not match the trial")
-    adapter = observed[root / PLUGINS / "SpeechBrokerVoiceAdapter.dll"]
+    name = PLUGINS + "SpeechBrokerVoiceAdapter.dll"
+    adapter = observed.get(root / name)
+    if adapter is None:
+        def adapter_pins(config):
+            return [(PureWindowsPath(row["real"]), row["sha256"])
+                    for row in config.get("vfs_pins", []) if row["path"] == name and "real" in row]
+
+        installed = adapter_pins(trial)
+        if len(installed) != 1 or installed != adapter_pins(state["configuration"]):
+            raise ValueError("Missing installed adapter pin")
+        path, adapter = installed[0]
+        if digest(Path(path)) != adapter:
+            raise ValueError("Installed adapter changed since dispatch")
     if not re.fullmatch("[0-9a-f]{64}", adapter):
-        raise ValueError("Invalid staged voice adapter hash")
+        raise ValueError("Invalid voice adapter hash")
     return f"{len(observed)} pinned inputs, adapter {adapter[:12]}"
 
 
-def check_run(fixture, state, run, turns):
+def check_run(fixture, state, run, turns, *, model="small"):
     if check_replay(fixture, state["gameEdition"]) != turns:
         raise ValueError("Fixture and observed turn count differ")
     pinned = check_inputs(fixture, state)
@@ -106,5 +121,5 @@ def check_run(fixture, state, run, turns):
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Oversized replay log")
-    ids, audio = verify(data.decode("utf-8-sig"), frames, turns)
+    ids, audio = verify(data.decode("utf-8-sig"), frames, turns, model=model)
     return ids, f"{pinned}, {audio}"

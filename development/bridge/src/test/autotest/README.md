@@ -41,6 +41,44 @@ looks for `version-1-7-104-0.bin`. The installed library is
 the format. An incompatible bridge can stop at SKSE initialization before
 DevBench connects or any Speech Broker log opens.
 
+## Installed packages
+
+Use [prepare_installed.py](prepare_installed.py) for a clean installation of
+the self-contained CPU preview. Follow the player guide in a new profile.
+Install the three ZIPs separately, then the test subscriber. Its archive
+contains only the demo ESP, three nonmodal demo scripts and their translations.
+Prepare the scripts as described below. Enable both ESPs in that order.
+Keep DevBench separate. Start with a fresh private Autotest connection.
+
+For the first check set only `adapters.listen` to `false` in the installed
+core as documented in the player guide. Pass `--model paused` and a new
+fixture directory. The scenario checks the scene, bridge, registered adapter,
+empty ASR source, subscriber registrations and one Papyrus roundtrip.
+
+For a diagnostic replay, use `game_check.py --model turbo` (or `small`)
+with the WAV options below. In the same disposable profile, replace the four
+installed settings files with their generated counterparts. Keep each in
+its original package. Use the same model and fixture with the preparation
+and verification commands. Turbo retains the release deadline. Small uses
+the longer diagnostic allowance. Neither replay certifies the default input
+device or an unmodified installation.
+
+```powershell
+python -IB prepare_installed.py --connect $connection --fixture $inputDir `
+    --model $model --package $coreName $coreZip --package $voiceName $voiceZip `
+    --package $modelName $modelZip --package $demoName $demoZip `
+    --dependency $skseName Scripts/SKSE.pex --dependency $libraryName $addressFile
+```
+
+Repeat `--dependency MOD FILE` for any additional input such as the VR
+start plugin. Files are relative to Data. The tool compares installed files
+with ZIP members, verifies expected settings and both weight checksums,
+and pins runtime providers and plugin order. Only the DevBench configuration
+and, for a replay, the WAV are staged. Use `config-check`, the shared queue
+and the restoration checks below. For a replay pass `--model $model` to
+`verify_game.py`. The older `prepare_trial.py` remains a Small-only test
+for unpackaged binaries.
+
 ## Native WAV check
 
 Run [check_build.py](check_build.py) with Python 3.12 and `pefile`. Supply

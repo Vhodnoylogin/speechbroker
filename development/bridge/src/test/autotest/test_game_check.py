@@ -306,6 +306,15 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(ids, [1])
         self.assertIn("probe silent", summary)
 
+    def test_requested_model_must_match_probe_and_result(self):
+        original = "".join(self.events)
+        with self.assertRaises(ValueError):
+            check_capture.verify(original, 80000, 1, model="turbo")
+        turbo = original.replace("whisper-ru-small", "whisper-ru-turbo")
+        self.assertEqual(check_capture.verify(turbo, 80000, 1, model="turbo")[0], [1])
+        with self.assertRaises(ValueError):
+            check_capture.verify(turbo, 80000, 1)
+
     def test_reject_partial_capture_missing_or_repeated_events(self):
         for n in range(len(self.events)):
             for count in (0, 2):
@@ -402,6 +411,14 @@ class ResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no game run"):
             verify_game.run_directory({"result": "blocked"})
         self.assertEqual(verify_game.run_directory({"run": "owned"}), Path("owned"))
+
+    def test_turbo_requires_its_own_engine_id(self):
+        with self.assertRaises(ValueError):
+            verify_game.check_record(self.record, model="turbo")
+        turbo = dict(self.record, engineId="whisper-ru-turbo")
+        self.assertEqual(verify_game.check_record(turbo, model="turbo"), (2250, 1.0))
+        with self.assertRaises(ValueError):
+            verify_game.check_record(turbo)
 
     def test_related_final_record_and_restoration(self):
         with self.assertRaisesRegex(ValueError, "Native publications"):
