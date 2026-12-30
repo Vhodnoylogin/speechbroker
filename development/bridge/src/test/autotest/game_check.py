@@ -37,7 +37,7 @@ def papyrus_sources():
     return files
 
 
-def cpu_settings():
+def cpu_settings(model="small"):
     """Derive replay-only inputs from the real defaults, never from a player's files."""
     def read(name):
         return json.loads((DEVELOPMENT / name).read_text(encoding="utf-8-sig"))
@@ -55,13 +55,20 @@ def cpu_settings():
     voice["models"]["arbiter"]["logSpeechText"] = False
     voice["models"]["allow"].update(attached=False, remote=False, inProcess=False, child=True)
 
+    if model not in ("small", "turbo"):
+        raise ValueError("Expected small or turbo")
     small = read("model-whisper-ru/models/whisper-ru-small.json")
-    # On CPU the first two passes can overlap in the same child. The original
-    # CUDA budget expired before either answer, even with the startup allowance.
-    small.update(enabled=True, shimLanguage="russian", budgetMs=8000, requireSums=True)
-    small["child"].update(device="cpu", threads=4)
     turbo = read("model-whisper-ru/models/whisper-ru.json")
-    turbo.update(enabled=False, shimLanguage="russian")
+    small.update(enabled=model == "small", shimLanguage="russian")
+    turbo.update(enabled=model == "turbo", shimLanguage="russian")
+    if model == "small":
+        # The legacy Small diagnostic allows a queued interim and final.
+        small.update(budgetMs=8000, requireSums=True)
+        small["child"].update(device="cpu", threads=4)
+    else:
+        # Preserve Turbo's release deadline and thread selection.
+        turbo["child"].update(device="cpu")
+        turbo["requireSums"] = True
     return {"speechbroker.json": bridge, "speechbroker-voice.json": voice,
             "whisper-ru-small.json": small, "whisper-ru.json": turbo}
 
@@ -126,7 +133,7 @@ def recording(target, lead_seconds, turns=1):
         stream.write(data)
 
 
-def scenario(edition, lead_seconds, turns=1, *, radio=False):
+def scenario(edition, lead_seconds, turns=1, *, radio=False, paused=False):
     if (radio and turns not in (2, 3, 4)) or (not radio and turns not in (1, 2)):
         raise ValueError("The radio check must close a replay of two to four turns")
     vr = edition == "vr"
@@ -151,13 +158,14 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
         {"path": "speech.broker.available", "equals": True},
         {"path": "speech.broker.interfaceVersion", "equals": 3},
         {"path": "speech.broker.adapters", "contains": "voice"},
-        {"path": "speech.broker.asrSource", "equals": "voice"}])
+        {"path": "speech.broker.asrSource", "equals": "" if paused else "voice"}])
     read("Wait for demo subscribers", "subscribers", [
         {"path": "speech.subscribers.namespaces", "contains": name}
         for name in ("DemoGreedy", "DemoShared")], 20)
-    read("Check the registered language", "vocabulary", [
-        {"path": "speech.vocabulary.comparison", "equals": "закрой дверь"}],
-        key="$SPEECHBROKERDEMO_WORD_DOOR")
+    if not paused:
+        read("Check the registered language", "vocabulary", [
+            {"path": "speech.vocabulary.comparison", "equals": "закрой дверь"}],
+            key="$SPEECHBROKERDEMO_WORD_DOOR")
     if radio:
         read("Check the common phrase", "vocabulary", [
             {"path": "speech.vocabulary.comparison", "equals": "проверка связи"}],
@@ -168,6 +176,9 @@ def scenario(edition, lead_seconds, turns=1, *, radio=False):
                   "assert": [{"path": "speech.events.roundtripRequested", "equals": True}]})
     read("Wait for the matching Papyrus answer", "event_roundtrip",
          [{"path": "speech.events.roundtripCompleted", "equals": True}], 10)
+    if paused:
+        plan["name"] = "Speech Broker installed with listening paused"
+        return plan
     scope = {"first": 1, "last": 4}
     timeout = lead_seconds + 12 + (turns - 1) * (TURN_GAP_SECONDS + 10)
     if radio:
@@ -192,6 +203,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--edition", choices=("se", "vr"), required=True)
     parser.add_argument("--output", type=Path, required=True, help="New test input directory")
+    parser.add_argument("--model", choices=("small", "turbo"), default="small")
     parser.add_argument("--lead-seconds", type=int, default=55)
     parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4), default=1,
                         help="Four adds the unchanged human recording before the synthesized prohibition")
@@ -209,7 +221,7 @@ def main():
         parser.error("--negative-wav requires --turns 3 or 4")
     if args.radio_wav and args.turns == 1:
         parser.error("--radio-wav requires --turns 2, 3 or 4")
-    documents = cpu_settings()
+    documents = cpu_settings(args.model)
     if args.recorded_phase is not None:
         if args.turns != 4 or not 0 <= args.recorded_phase < FRAME_SAMPLES:
             parser.error("--recorded-phase requires four turns and a sample position from 0 to 319")

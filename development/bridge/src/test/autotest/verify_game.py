@@ -64,10 +64,10 @@ def no_bids(row):
                 and vote["denial"] == "", "A subscriber matched or bid on the prohibition")
 
 
-def check_record(row, *, radio=False, negative=False, recorded=False):
+def check_record(row, *, radio=False, negative=False, recorded=False, model="small"):
     require(type(row["id"]) is int and 1 <= row["id"] <= 4, "Unexpected utterance ID")
     require(row["isFinal"] is True and row["topic"] == "world", "No final world utterance")
-    require(row["engineId"] == "whisper-ru-small", "Unexpected model")
+    require(model in ("small", "turbo") and row["engineId"] == "whisper-ru-" + model, "Unexpected model")
     phrase = row.get("textCandidate", row["text"])
     require(isinstance(phrase, str) and isinstance(row["text"], str), "Invalid command text")
     heard = phrase.strip().casefold().rstrip(".!?")
@@ -118,7 +118,7 @@ def check_history(snapshots, records):
                 require(row["isWinner"] is True, "Winning bid not confirmed")
 
 
-def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False):
+def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, model="small"):
     require(type(turns) is int and turns in (1, 2, 3, 4), "Unsupported number of turns")
     require((turns in (2, 3, 4) if radio else turns in (1, 2)), "Unexpected count for the radio fixture")
     require(receipt["result"] == "passed", "Scenario did not pass")
@@ -159,7 +159,7 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False):
             records = step["records"]
             require(isinstance(records, list) and len(records) == turns,
                     "Unexpected utterance count in the sampled range")
-            observed = [check_record(row, radio=radio and i == turns - 1,
+            observed = [check_record(row, model=model, radio=radio and i == turns - 1,
                                      negative=turns >= 3 and i == turns - 2, recorded=turns == 4 and i == 1)
                         for i, row in enumerate(records)]
             ids = [row["id"] for row in records]
@@ -177,6 +177,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path, help="JSON output of the managed run")
     parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4), default=1)
+    parser.add_argument("--model", choices=("small", "turbo"), default="small")
     parser.add_argument("--fixture", type=Path, help="Also verify file capture and native publications")
     args = parser.parse_args()
     receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig"))
@@ -191,12 +192,12 @@ def main():
     if args.fixture:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_capture
-        published, detail = check_capture.check_run(args.fixture, state, run, args.turns)
+        published, detail = check_capture.check_run(args.fixture, state, run, args.turns, model=args.model)
         radio = (args.fixture / "radio-check.wav").is_file()
         audio = f", {detail}"
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:
         readings = verify(receipt, state, (json.loads(line) for line in stream), args.turns,
-                          published_ids=published, radio=radio)
+                          published_ids=published, radio=radio, model=args.model)
     winners = ("DemoGreedy", "DemoShared") if radio else ("DemoGreedy",) * args.turns
     if args.turns >= 3:
         winners = ("DemoGreedy",) + ("no bids",) * (args.turns - 2) + ("DemoShared",)
@@ -205,7 +206,7 @@ def main():
     timings = ", ".join(f"{latency} ms ({winner} {score:.3f})"
                         for winner, (latency, score) in zip(winners, readings, strict=True))
     print(f"PASS {state['gameEdition']} with Papyrus roundtrip and {len(readings)} final world record(s), "
-          f"whisper-ru-small {timings}{audio}, normal exit 0, restored, saves unchanged, ticket closed")
+          f"whisper-ru-{args.model} {timings}{audio}, normal exit 0, restored, saves unchanged, ticket closed")
 
 
 if __name__ == "__main__":
