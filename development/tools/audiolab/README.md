@@ -8,6 +8,10 @@ The worker reuses the studio's local synthesis and recognition engines through
 standard input and output. No studio web server is needed.
 The [offline checks](tests/README.md) cover interrupted speech, pitch,
 recognition quality and delivery to an isolated dialogue.
+Build an independent worker source ZIP from this directory with
+`python -IB pack_worker.py <new-output.zip>`. The archive includes a portable
+CPU profile, installation guide and a simulated Autotest turn. Supply the
+Python environment and speech models separately.
 
 It exists because the module has to be tested against real speech. A model is judged by what it
 does with a recording of a human voice, and a recording is worth nothing without the text of what
