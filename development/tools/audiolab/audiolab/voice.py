@@ -20,6 +20,7 @@ OPERATIONS = {
     "synthesize": {"text", "voice", "wav"},
     "speak": {"text", "voice", "outputId"},
     "listen": {"inputId", "maxMs"},
+    "speakListen": {"text", "voice", "outputId", "inputId", "maxMs", "echoGuardMs"},
 }
 
 
@@ -327,6 +328,7 @@ class Voice:
         return {"asr": not {"numpy", "faster_whisper", "weights"}.intersection(issues),
                 "tts": not {"numpy", "piper", "voice"}.intersection(issues),
                 "audio": not {"numpy", "sounddevice"}.intersection(issues),
+                "speakListen": True,
                 "languages": ["ru"], "voices": [] if "voice" in issues else [self.voice.stem],
                 "model": self.model, "issues": issues}
 
@@ -418,6 +420,55 @@ class Voice:
             answer = self.recognizer.recognize(signal, RATE)
         return transcript(key, answer, pcm, offset, decoder_lead=lead)
 
+    def _speak_listen(self, key, args, deadline):
+        """Keep both reservations through output, guard and one bounded capture."""
+        from . import voice_io
+
+        guard = args["echoGuardMs"] / 1000
+        window = args["maxMs"] / 1000
+        playback = None
+        try:
+            with voice_io.exclusive_audio(self.lock, key):
+                # A missing input or a cold model failure should not cause a
+                # prompt. Resolve the input again when opening it after output.
+                check_time(deadline, guard + window)
+                voice_io.select(args["inputId"], True)
+                voice_io.select(args["outputId"], False)
+                self.load_asr()
+                check_time(deadline, guard + window)
+                pcm = self.render(args["text"], deadline)
+                playback = self._play(args, pcm, deadline - guard - window)
+                # play_reserved has drained and closed the output. No input
+                # stream exists during the guard, even on a shared headset.
+                check_time(deadline, guard + window)
+                if guard:
+                    time.sleep(guard)
+                check_time(deadline, window)
+                recorded, offset = voice_io.listen_reserved(
+                    args["inputId"], args["maxMs"], deadline, self.threshold, self.pause_ms)
+            check_time(deadline)
+            if voice_io.playback_copy(pcm, recorded, deadline, self.threshold):
+                raise VoiceError("incomplete", "Input contains a copy of the spoken prompt")
+            check_time(deadline)
+            utterance = self.recognize(key, recorded, offset, deadline, live=True)
+            check_time(deadline)
+            return {"playback": playback, "utterance": utterance}
+        except Exception as exc:
+            if playback is None:
+                raise
+            # A later failure must never invite the client to speak twice.
+            error = ({"code": exc.code, "message": str(exc)} if isinstance(exc, VoiceError)
+                     else {"code": "internal_error", "message": "Voice input failed"})
+            return {"playback": playback, "listenError": error}
+
+    @staticmethod
+    def _play(args, pcm, deadline):
+        from . import voice_io
+
+        voice_io.play_reserved(args["outputId"], pcm, deadline)
+        return {"played": True, "outputId": args["outputId"], "sampleRate": RATE,
+                "audioMs": (len(pcm) * 1000 + RATE - 1) // RATE}
+
     def perform(self, key, op, args, deadline):
         require(op in OPERATIONS and set(args) == OPERATIONS[op])
         status = self.status()
@@ -427,20 +478,22 @@ class Voice:
             if not self.configured:
                 raise VoiceError("unavailable", "Local voice configuration unavailable")
             return self.warmup(status, deadline)
-        if op in ("listen", "speak", "devices"):
+        if op in ("listen", "speak", "speakListen", "devices"):
             if not status["audio"]:
                 raise VoiceError("unavailable", "Audio dependencies unavailable")
             from . import voice_io
             if op == "devices":
                 return voice_io.devices()
+            if not self.lock:
+                raise VoiceError("unavailable", "Shared listener lock required")
         path = local_wav(args["wav"]) if "wav" in args else None
-        if op in ("transcribe", "listen"):
+        if op in ("transcribe", "listen", "speakListen"):
             if not status["asr"]:
                 raise VoiceError("unavailable", "Local recognition unavailable")
+            if op == "transcribe":
+                return self.recognize(key, read_pcm(path), 0, deadline)
+            require(type(args["maxMs"]) is int and 500 <= args["maxMs"] <= MAX_SECONDS * 1000)
             if op == "listen":
-                require(type(args["maxMs"]) is int and 500 <= args["maxMs"] <= MAX_SECONDS * 1000)
-                if not self.lock:
-                    raise VoiceError("unavailable", "Shared listener lock required")
                 # A busy device rejects the turn before model startup. Never
                 # let an old request take a slot freed during a slow load.
                 with voice_io.exclusive_audio(self.lock, key):
@@ -448,28 +501,26 @@ class Voice:
                     check_time(deadline)
                     pcm, offset = voice_io.listen_reserved(args["inputId"], args["maxMs"],
                                                            deadline, self.threshold, self.pause_ms)
-            else:
-                pcm, offset = read_pcm(path), 0
-            return self.recognize(key, pcm, offset, deadline, live=op == "listen")
+                return self.recognize(key, pcm, offset, deadline, live=True)
 
         text = args["text"]
         require(isinstance(text, str) and 1 <= len(text) <= 500 and text.strip() and text.isprintable())
         if not status["tts"]:
             raise VoiceError("unavailable", "Local synthesis unavailable")
         require(args["voice"] in status["voices"], "Unknown voice")
+        if op == "speakListen":
+            require(type(args["echoGuardMs"]) is int and 0 <= args["echoGuardMs"] <= 3000)
+            return self._speak_listen(key, args, deadline)
         if op == "synthesize":
             # Avoid rendering an unusable reply. The final rename or link
             # still enforces exclusive creation if another writer races us.
             require(path.parent.is_dir() and not os.path.lexists(path), "Expected a new WAV path")
-        if op == "speak" and not self.lock:
-            raise VoiceError("unavailable", "Shared listener lock required")
         reservation = voice_io.exclusive_audio(self.lock, key) if op == "speak" else nullcontext()
         with reservation:
             pcm = self.render(text, deadline)
             check_time(deadline)
-            result = {"audioMs": (len(pcm) * 1000 + RATE - 1) // RATE, "sampleRate": RATE}
             if op == "synthesize":
                 write_pcm(path, pcm, deadline=deadline)
-                return {**result, "wav": args["wav"]}
-            voice_io.play_reserved(args["outputId"], pcm, deadline)
-            return {**result, "played": True, "outputId": args["outputId"]}
+                return {"audioMs": (len(pcm) * 1000 + RATE - 1) // RATE,
+                        "sampleRate": RATE, "wav": args["wav"]}
+            return self._play(args, pcm, deadline)

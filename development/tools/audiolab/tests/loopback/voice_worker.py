@@ -1,5 +1,6 @@
 """Test process for the real v1 client. No physical audio backend is imported."""
 from importlib.machinery import ModuleSpec
+import os
 from pathlib import Path
 import sys
 from types import ModuleType
@@ -13,13 +14,23 @@ ENDPOINT = dict(name="Speech Broker memory test", hostapi=0, default_samplerate=
 
 
 class MemoryAudio(ModuleType):
-    """One simulated endpoint. Play one buffer, consume it once as the next input."""
+    """One simulated endpoint. Consume an independent reply or the output once."""
 
     def __init__(self):
         super().__init__("sounddevice")
         self.__spec__ = ModuleSpec("sounddevice", None)
         self.active = None
         self.recording = None
+        self.loopback = True
+
+    def set_reply(self, value):
+        from audiolab.playback import Player
+        from audiolab.voice import local_wav, read_pcm
+
+        self.loopback = False
+        if value != "silence":
+            pcm = Player._resample(read_pcm(local_wav(value)), RATE)
+            self.recording = np.pad(pcm, (RATE // 2, 6 * RATE))
 
     def query_devices(self, kind=None):
         return ENDPOINT if kind else [ENDPOINT]
@@ -42,6 +53,7 @@ class Stream:
         self.capture = capture
         self.position = 0
         self.data = None
+        self.written = self.stopped = False
 
     def start(self):
         if self.driver.active is not None:
@@ -59,18 +71,22 @@ class Stream:
         return self.data[self.position - frames:self.position, None], False
 
     def write(self, samples):
-        if (self.driver.active is not self or self.capture or self.driver.recording is not None
+        if (self.driver.active is not self or self.capture or self.written
+                or (self.driver.loopback and self.driver.recording is not None)
                 or not np.array_equal(samples[:, 0], samples[:, 1])):
             raise RuntimeError("Unexpected or repeated playback")
-        self.driver.recording = np.pad(samples[:, 0], (RATE, 6 * RATE))
+        self.written = True
+        if self.driver.loopback:
+            self.driver.recording = np.pad(samples[:, 0], (RATE, 6 * RATE))
         return False
 
     def stop(self, *, ignore_errors):
-        if ignore_errors or self.driver.active is not self:
+        if ignore_errors or self.driver.active is not self or self.stopped:
             raise RuntimeError("Stream stopped out of order")
+        self.stopped = True
 
     def close(self, *, ignore_errors):
-        if ignore_errors or self.driver.active is not self:
+        if ignore_errors or self.driver.active is not self or (self.written and not self.stopped):
             raise RuntimeError("Stream closed out of order")
         self.driver.active = None
 
@@ -78,10 +94,13 @@ class Stream:
 if __name__ == "__main__":
     if not sys.flags.isolated or "sounddevice" in sys.modules:
         raise RuntimeError("Start this test with Python -I in a fresh process")
-    sys.modules["sounddevice"] = MemoryAudio()
+    audio = MemoryAudio()
+    sys.modules["sounddevice"] = audio
     sys.path.insert(0, str(LAB))
     import voice_worker
 
     if Path(voice_worker.__file__).resolve() != LAB / "voice_worker.py":
         raise RuntimeError("Expected the local Audiolab provider")
+    if "SPEECHBROKER_TEST_REPLY_WAV" in os.environ:
+        audio.set_reply(os.environ["SPEECHBROKER_TEST_REPLY_WAV"])
     voice_worker.main()

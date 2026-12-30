@@ -4,6 +4,109 @@ See [worker setup and commands](../docs/voice-worker.md). Use the isolated
 worker and a disposable directory outside Git. No test here needs a game,
 microphone, speakers, a cloud service or a real conversation.
 
+## Delayed playback in a spoken turn, 2026-12-30 UTC
+
+The memory driver can route playback back to input one second after the
+guard. Before the waveform check, the client received “Сделай скриншот”,
+“Я готов” and “Сейчас проверю сцену” as player replies to the same prompts.
+With the check, all three returned `playback` and `listenError=incomplete`,
+without a transcript. The standalone [client test](check_voice_turn.py)
+includes the screenshot case and an independent answer.
+
+Run `tests/check_prompt_copies.py` with the Audiolab interpreter to repeat
+the waveform comparison. It uses Irina Medium, 12 prompts and 11.025, 16,
+22.05, 44.1 and 48 kHz simulated inputs. Each returned signal is delayed,
+inverted, scaled to 42 percent and mixed with low-level noise. The worker
+detected 60 of 60 copies. It rejected none of the 660 unrelated pairs,
+the 560 comparisons between opposite members of 56 command pairs in both
+directions, or the 480 pairings with 40 independent recordings including
+cuts. This checks copy detection alone. Normal transcription may still
+refuse silence or a cut word.
+
+The strongest 400 ms can belong to a louder player reply. Testing just
+that window missed a quiet “Снять.” before “Снять не надо.” The worker
+also tests 400 ms beginning at the first sustained signal above the
+configured capture threshold. Both windows are within the first two
+seconds of the input. With the earlier probe the worker detected all 660
+mixed turns. Each concatenated a copy at 23 percent amplitude and an
+independent reply before the simulated device conversion. A matching
+window can occur anywhere in the output prompt.
+Absolute normalized correlation must reach 0.96. No word list is involved.
+Room acoustics, high noise, clipping, time stretching and partial overlap
+are outside the measured result. This does not replace a physical echo
+canceller. A second independent rendering with identical samples is also
+a copy for this check. Individual `listen` and `transcribe` are unchanged.
+
+### Autotest integration with Voice v1 preview r3
+
+`SpeechBroker-Voice-v1-preview-r3.zip` from `636ad57` has SHA-256
+`1cabd7ecf4e270ade0759d58decd5645dfc85e05adf12afc102e46fd0769a8ab`.
+The Skyrim Autotest team reported 16/16 simulated turns through MCP
+from its 0.7.0 VR archive (`a11871a`). Each model ran the same eight
+cases. The worker supplied speech or a listening error. Autotest made
+the decisions below.
+
+| Input after playback | Result on both Small and Turbo |
+|---|---|
+| A returned “Снять” alone or a quiet copy before “Снять не надо” | Playback receipt and `incomplete`, no text or action |
+| Independent “Снять не надо” or “Не снимай” | Stop |
+| “Я не готова” | Wait |
+| “Я готов” | Ready |
+| “Сделай скриншот” | Screenshot request |
+| Open question | Speech |
+
+Autotest also checked duplicate rejection, silence and a final spoken
+notice. The simulator used no microphone, speakers or running game.
+
+Separately, the Speech Broker [dialogue check](check_dialogue.py) with
+`--measure --negation all --long --loopback` and four CPU threads kept
+“не” in all 36 boundary variations of a single recording with each
+model. Small misheard one word each time. Turbo matched every word.
+The median warm client time across seven recordings was 1,681 ms with
+Small and 5,634 ms with Turbo. These measurements exclude capture and
+playback. The [continuous speech](#continuous-speech) results repeated
+with both profiles.
+
+## Short answers to a spoken prompt, 2026-12-30 UTC
+
+Run `tests/check_short_replies.py --config <profile>` with the Audiolab
+interpreter. The diagnostic uses the configured voice, 16 kHz PCM16, the
+44.1 kHz memory input from the client test and the normal live decoder.
+It never opens an endpoint. It prints synthetic references and results
+only. Use `check_voice_turn.py --all` to verify the full Autotest exchange.
+
+With Piper 1.7.0, Irina Medium and deterministic synthesis, 32 spellings
+produced 30 distinct PCM buffers. The pairs “Готов.” / “Готовь.” and
+“Не готов.” / “Не готовь.” each had identical samples. Piper produced the
+same final consonant in each pair. Specifying a soft consonant in raw
+phonemes changed the waveform but did not reliably separate the short
+answers. A decoder prompted with candidate commands also changed the
+control “Готовь.” to “Готов.”. The worker leaves those words as decoded.
+
+The comparison counts each signal once. It excludes conflicting reference
+words from exact matches but still checks any shared “не” or “нет”. A
+refusal counts separately. With four CPU threads and the same 30 signals,
+Small and Turbo each had 23 of 28 unambiguous word sequences correct,
+no refusals and no missing or added negation markers. Word comparisons
+ignore case and punctuation, so they cannot establish whether “Снять?”
+was a question or an instruction.
+
+| Synthetic reply | Small | Turbo |
+|---|---|---|
+| Готова. | Готово! | Готово. |
+| Не готова. | Не готова. | Не готово. |
+| Снять! | Снятие! | Снять |
+| Снять? | Чинять! | Снятия. |
+| Стоп. | Топ. | Супь. |
+| Стоп! | ТОП | ТОП |
+| Топ. | Топ. | Топ. |
+
+Both models preserved “Я готов”, “Я готова”, “Я не готов”, “Я не готова”,
+“Сделай скриншот”, “Не снимай”, “Снять не надо”, “Отмена” and “Подожди”.
+Prefer full replies in examples. Keep “Топ” as ordinary text. These tests
+use a single synthetic voice. See the separate recording and native
+checks below for failures that are absent from this set.
+
 ## CPU comparison, 2026-12-27 UTC
 
 The 45 local [takes](../takes) include 34 recorded speech examples, four

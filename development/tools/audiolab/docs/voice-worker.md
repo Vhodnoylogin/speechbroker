@@ -7,8 +7,11 @@ and never interprets speech as an action. Keep it outside the game and MO2.
 
 ## Install once on Windows
 
-Use 64-bit Python 3.12. From the Speech Broker checkout, PowerShell can create
-a CPU environment with the following commands. Reuse an existing compatible
+Use 64-bit Python 3.12. Use the folder containing `voice_worker.py` as the
+broker directory. For the standalone ZIP, extract it outside MO2, change to
+the extracted `SpeechBroker-Voice` folder and set `$lab = $PWD.Path` instead
+of the first line below. From a Speech Broker checkout, use the commands as
+written. Reuse an existing compatible
 environment if there is one. The client also accepts an explicit `--python` path.
 
 ```powershell
@@ -19,7 +22,8 @@ if (!(Test-Path -LiteralPath $python)) { python -m venv "$lab\.venv" }
 & $python -m pip check
 ```
 
-Obtain the models separately. With sibling checkouts under
+Obtain the models separately. In the standalone kit, the paths in the middle
+column start in `SpeechBroker-Voice/models/`. With sibling checkouts under
 `<workspace>/Repositories/`, [audio.json](../audio.json) expects these locations.
 
 | Source | Location under `<workspace>/Tools/Speech Models/` | Files |
@@ -65,7 +69,7 @@ For CPU Turbo, select `"workerModel": "whisper-turbo"` and put
 `"whisper-turbo": {"weights": "large-v3-turbo", "language": "ru"}` in
 `models`. Supply the corresponding CTranslate2 files, including
 `preprocessor_config.json` and `vocabulary.json`, in that model's directory.
-See the [local comparison](../tests/README.md) for accuracy and timing.
+See the local comparison in the source checkout's `tests/README.md` for accuracy and timing.
 
 To use a compatible NVIDIA system, install
 `requirements.txt` in that environment, select `workerDevice` = `cuda` and
@@ -75,11 +79,13 @@ studio remain independent. No automatic fallback changes the selected device.
 
 ## Check without a game, microphone or speaker
 
-From the same shell and checkout, use Skyrim Autotest sources containing
+With the worker installed, use Skyrim Autotest sources containing
 `polygon`. This is the worker directory passed to `--broker`. The first two
 commands write no audio. The last uses a fresh file under the workspace's
 `Local` directory and deletes it after inspection. Set temporary storage
-on the work drive in the test shell.
+on the work drive in the test shell. These relative paths assume sibling
+checkouts. For a standalone installation, set `$runner` to the path to
+Autotest's `run.py` and `$scratch` to your private temporary directory.
 
 ```powershell
 $runner = (Resolve-Path ..\skyrim-autotest\development\tools\build\run.py).Path
@@ -100,6 +106,38 @@ try {
 models in memory and reports each separately. It warms only that process.
 `self-test` sends “Проверка связи.” through Piper and Whisper. A mismatch
 is a real recognition difference. Do not rewrite the decoded text to force a pass.
+
+### Check a spoken question and a separate reply
+
+The standalone kit includes the following check. Use a trusted Autotest
+checkout containing `Broker.speak_listen`. Supply its actual location.
+
+```powershell
+& $python -IB -X utf8 "$lab\tests\check_voice_turn.py" --autotest ..\skyrim-autotest
+```
+
+The check first returns an exact copy of “Сделай скриншот.” through the
+memory driver after a one-second delay. The worker must retain the playback
+receipt and refuse that copy as `incomplete`. The check then synthesizes
+“Я не готов.” into a temporary WAV. It verifies a busy
+reservation, a different spoken prompt followed by that reply, and a new
+prompt followed by silence. Add `--all` to test a quiet copy of “Снять.”
+before the independent objection “Снять не надо.” This mixed turn must
+return a playback receipt and `incomplete`. The objection by itself
+must reach the client. The longer check also covers other commands,
+negative answers and an open question. No game or system audio device is used.
+
+For a client integration check, start the broker from `$lab/tests/loopback`
+with the same explicit Python, configuration and a temporary lock. Set
+`SPEECHBROKER_TEST_REPLY_WAV` for that child process to an absolute local
+PCM16 mono 16 kHz WAV or the value `silence`. This in-memory test driver
+discards playback and consumes the player's recording once per process, on
+the first input stream, even when the capture limit cuts it short. Without
+the variable it exercises the older playback-to-input loopback test. The
+production entry point never consults this test variable. Use only the
+simulator for such tests.
+
+### Additional checks in the full Speech Broker checkout
 
 For repeatable development checks, run the following from the same checkout.
 The optional integration checks use the local weights and the Audiolab WAVs
@@ -147,6 +185,12 @@ alternative search widths on the same audio. Use `--negation-pairs`
 to compare 32 affirmative and negative pairs, or `--validation` for a
 separate set. [Test notes](../tests/README.md#decoding-comparison)
 explain lost, inserted and displaced markers and direct reversals.
+
+For synthetic readiness and stop replies, run
+`tests/check_short_replies.py --config <profile>`. It groups identical
+PCM16 inputs before scoring and uses the memory capture backend.
+See [short replies](../tests/README.md#short-answers-to-a-spoken-prompt-2026-12-30-utc)
+for ambiguous pairs and separate results for “Стоп” and “Топ”.
 
 For the full client path, add `--negation` to the `check_dialogue.py`
 command above. It sends a human and a synthesized prohibition, checks
@@ -196,7 +240,7 @@ Never automatically retry. A playback receipt cannot establish that anyone
 heard the reply. Always retain a text path to interrupt a session. Short words
 such as “Стоп” can be misheard.
 
-* The worker opens one chosen endpoint for a single request. It closes the
+* The worker opens at most one chosen endpoint at a time. It closes the
   input before decoding and stores no microphone WAV. A click alone cannot
   start a turn. The default onset needs 60 ms over the RMS threshold in
   PCM16 units. The closing pause is configurable from 400 to 5000 ms.
@@ -243,13 +287,60 @@ a null ID. Operations accept exactly the fields below.
 
 | Operation | Arguments | Result |
 |---|---|---|
-| `status` | `{}` | `asr`, `tts`, `audio`, `languages`, `voices`, `model`, `issues` |
+| `status` | `{}` | `asr`, `tts`, `audio`, `speakListen`, `languages`, `voices`, `model`, `issues` |
 | `warmup` | `{}` | `asr`, `tts`, `device`, `model`, `elapsedMs` |
 | `devices` | `{}` | `inputs` and `outputs`, each a list of `{id,name}` |
 | `synthesize` | `text, voice, wav` | `wav, sampleRate, audioMs`, create-only |
 | `speak` | `text, voice, outputId` | `outputId, sampleRate, audioMs, played` after drain |
 | `transcribe` | `wav` | One final utterance |
 | `listen` | `inputId, maxMs` | One final utterance, capture limit 500–120000 ms |
+| `speakListen` | `text, voice, outputId, inputId, maxMs, echoGuardMs` | `playback` and exactly one of `utterance` or `listenError` |
+
+### A single half-duplex turn
+
+Check `status.speakListen === true` for protocol support. Separately check
+`asr`, `tts`, `audio`, the selected voice and both device IDs. A missing
+capability means the client can still use the older individual operations.
+All six fields are mandatory. The capture window uses the same limits as
+`listen`. The guard is an integer from 0 through 3000 ms. Start with 250 ms.
+
+```json
+{"version":1,"id":"q1","op":"speakListen","timeoutMs":90000,"args":{"text":"Сейчас проверю сцену.","voice":"ru_RU-irina-medium","outputId":"out-03b292bd74851a8a910f1c9e","inputId":"in-03b292bd74851a8a910f1c9e","maxMs":6000,"echoGuardMs":250}}
+```
+
+The IDs shown are the simulator's. Use `devices` for real selection. Both
+locks cover model startup, rendering, one output, drain and close, the guard,
+then one input until close. A reply during playback or the guard will be missed.
+After capture, `speakListen` checks for a delayed digital copy of its own
+prompt before recognition. A close waveform match returns the playback
+receipt and `listenError.code = "incomplete"`. The worker checks both the
+start of sustained sound and the strongest part of the first two seconds.
+If a quiet copy precedes a louder reply, it rejects the mixed turn as a
+whole. No transcript is delivered. Ask for a separate answer or use text.
+Check recording routing if this persists. Identical words alone never trigger
+the check. Short fragments, distortion or room echo can still get through.
+Keep the guard and use a headset when possible. A separate `listen` request
+has no access to audio from previous operations.
+Recognition runs after releasing the devices. The capture clock starts with
+the input, and `utteranceId` equals the request ID.
+
+Allow time for the full capture window, the guard, synthesis, playback,
+device startup and recognition within a single `timeoutMs`. If the rendered
+prompt leaves too little time for the guard and capture window, the worker
+declines to start playback. A failure before confirmed output returns the
+ordinary `ok:false` error. After a confirmed drain and close, `ok:true`
+always carries the `speak` receipt in `result.playback`. Read either the
+complete `result.utterance` or `result.listenError` with `code` and `message`.
+For example, a silent turn returns `listenError.code = "no_speech"` with no
+utterance. Never replay automatically if a deadline expires, an output fails
+or a reply is lost. Keep a text alternative available.
+
+In a readiness check prefer “Я готов” or “Я не готов” to a single word.
+Synthetic “Готов” and “Не готов” sometimes sounded like “Готовь” and
+“Не готовь” to the decoder. The worker passes the actual reading through.
+The client decides when to ask again and whether any action is authorized.
+
+### Audio and transcript contract
 
 Use absolute local WAV paths, mono PCM16 at 16 kHz, up to 120 seconds.
 The RIFF size must match the file. Use one format chunk and one complete
