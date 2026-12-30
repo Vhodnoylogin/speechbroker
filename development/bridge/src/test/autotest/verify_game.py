@@ -71,12 +71,17 @@ def check_record(row, *, radio=False, negative=False, recorded=False, model="sma
     phrase = row.get("textCandidate", row["text"])
     require(isinstance(phrase, str) and isinstance(row["text"], str), "Invalid command text")
     heard = phrase.strip().casefold().rstrip(".!?")
-    if recorded:
-        # This case measures a word in context. Do not turn the known
-        # error in the last verb into a passing claim of exact recognition.
+    # Turbo can quote an entire command. Ignore one balanced outer pair
+    # for comparison only. Keep the raw bid and Papyrus text unchanged.
+    if len(heard) >= 2 and (heard[0], heard[-1]) in (("«", "»"), ('"', '"')):
+        heard = heard[1:-1].rstrip(".!?")
+    if recorded and model == "small":
+        # The original Small check measures the marker, not verb accuracy.
         words = heard.split()
         require(len(words) == 3 and words[:2] == ["дверьми", "не"]
                 and words[2].isalpha() and words[2] not in ("не", "нет"), "Recorded negation changed")
+    elif recorded:
+        require(heard == "дверьми не хлопай", "Recorded Turbo phrase changed")
     else:
         expected = "не закрывай дверь" if negative else "проверка связи" if radio else "закрой дверь"
         require(heard == expected, "Unexpected command")
@@ -119,8 +124,12 @@ def check_history(snapshots, records):
 
 
 def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, model="small"):
-    require(type(turns) is int and turns in (1, 2, 3, 4), "Unsupported number of turns")
-    require((turns in (2, 3, 4) if radio else turns in (1, 2)), "Unexpected count for the radio fixture")
+    if model == "paused":
+        require(type(turns) is int and turns == 0 and not radio and published_ids is None,
+                "Unexpected audio in paused check")
+    else:
+        require(type(turns) is int and turns in (1, 2, 3, 4), "Unsupported number of turns")
+        require((turns in (2, 3, 4) if radio else turns in (1, 2)), "Unexpected count for the radio fixture")
     require(receipt["result"] == "passed", "Scenario did not pass")
     require(receipt["launchNoticeClosed"] is True, "Launch ticket is still open")
     require(receipt["restored"] is True and state["done"] is True and state["restored"] is True
@@ -146,6 +155,7 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, m
                     "Duplicate or unrelated Papyrus reply")
             completed = True
         if step["kind"] == "platform-speech-native-records":
+            require(model != "paused", "Unexpected speech records in paused check")
             require(completed and observed is None, "Unrelated or repeated speech snapshot")
             require(step["noTextInjection"] is True and step["noBidsSubmitted"] is True, "Injected input")
             kind = step["observation"]
@@ -169,6 +179,8 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, m
             check_history(snapshots, records)
     require(saved == "unchanged", "Original saves were not verified")
     require(completed, "Papyrus roundtrip was not proven")
+    if model == "paused":
+        return []
     require(observed is not None, "Final record missing")
     return observed
 
@@ -176,10 +188,14 @@ def verify(receipt, state, steps, turns=1, *, published_ids=None, radio=False, m
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path, help="JSON output of the managed run")
-    parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4), default=1)
-    parser.add_argument("--model", choices=("small", "turbo"), default="small")
+    parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4))
+    parser.add_argument("--model", choices=("small", "turbo", "paused"), default="small")
     parser.add_argument("--fixture", type=Path, help="Also verify file capture and native publications")
     args = parser.parse_args()
+    paused = args.model == "paused"
+    if paused and (not args.fixture or args.turns is not None):
+        parser.error("Use --model paused with --fixture and no --turns")
+    args.turns = 0 if paused else args.turns or 1
     receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig"))
     try:
         run = run_directory(receipt)
@@ -192,16 +208,23 @@ def main():
     if args.fixture:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_capture
-        published, detail = check_capture.check_run(args.fixture, state, run, args.turns, model=args.model)
-        radio = (args.fixture / "radio-check.wav").is_file()
+        if paused:
+            detail = check_capture.check_inputs(args.fixture, state, paused=True)
+        else:
+            published, detail = check_capture.check_run(args.fixture, state, run, args.turns, model=args.model)
+            radio = (args.fixture / "radio-check.wav").is_file()
         audio = f", {detail}"
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:
         readings = verify(receipt, state, (json.loads(line) for line in stream), args.turns,
                           published_ids=published, radio=radio, model=args.model)
+    if paused:
+        print(f"PASS {state['gameEdition']} with listening paused and Papyrus roundtrip{audio}, "
+              "normal exit 0, restored, saves unchanged, ticket closed")
+        return
     winners = ("DemoGreedy", "DemoShared") if radio else ("DemoGreedy",) * args.turns
     if args.turns >= 3:
         winners = ("DemoGreedy",) + ("no bids",) * (args.turns - 2) + ("DemoShared",)
-    if args.turns == 4:
+    if args.turns == 4 and args.model == "small":
         audio += ", recorded marker checked independently of verb accuracy"
     timings = ", ".join(f"{latency} ms ({winner} {score:.3f})"
                         for winner, (latency, score) in zip(winners, readings, strict=True))

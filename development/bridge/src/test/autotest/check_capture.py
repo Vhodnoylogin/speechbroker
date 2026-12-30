@@ -4,8 +4,8 @@ import re
 from string import Formatter
 import wave
 
-from game_check import DEVELOPMENT
-from prepare_trial import PLUGINS, VOICE, check_replay, digest, load
+from game_check import DEVELOPMENT, scenario
+from prepare_trial import HOME, PLUGINS, VOICE, canonical, check_replay, digest, load
 
 
 def labels():
@@ -71,8 +71,22 @@ def verify(log, frames, turns, *, model="small"):
     return ids, f"{frames} frames, {len(passes)} lossless passes, startup probe {outcome}"
 
 
-def check_inputs(fixture, state):
-    """Tie the user's pins, recorded launch and the local WAV to the same run."""
+def installed_pin(trial, state, name):
+    def locations(config):
+        return [(Path(row["real"]), row["sha256"])
+                for row in config.get("vfs_pins", []) if row["path"] == name and "real" in row]
+
+    installed = locations(trial)
+    if len(installed) != 1 or installed != locations(state["configuration"]):
+        raise ValueError("Missing installed pin for " + name)
+    path, sha = installed[0]
+    if digest(path) != sha:
+        raise ValueError("Installed file changed since dispatch at " + name)
+    return path, sha
+
+
+def check_inputs(fixture, state, *, paused=False):
+    """Tie the checked pins, recorded launch and installed files to the same run."""
     pins = load(fixture / "pins.json")
     inputs = state["dispatchInputs"]
     fields = {"configurationSha256", "scenarioPlanSha256", "scenarioBytesSha256", "executorSourceSha256"}
@@ -88,22 +102,23 @@ def check_inputs(fixture, state):
     expected = {root / row["destination"]: row["sha256"] for row in staged}
     observed = {PureWindowsPath(row["destination"]): row["sha256"] for row in actual}
     if (trial["game_edition"] != state["gameEdition"] or len(expected) != len(staged)
-            or len(observed) != len(actual) or expected != observed
-            or expected.get(root / VOICE / "speech-test.wav") != digest(fixture / "speech-test.wav")):
+            or len(observed) != len(actual) or expected != observed):
+        raise ValueError("Staged game inputs do not match the trial")
+    if paused:
+        plan = scenario(state["gameEdition"], 55, paused=True)
+        if (canonical(load(fixture / "scenario.json")) != canonical(plan)
+                or set(observed) != {root / PLUGINS / "devbench/config.json"}):
+            raise ValueError("Expected the paused scenario with only DevBench settings staged")
+        core, _ = installed_pin(trial, state, HOME + "speechbroker.json")
+        if load(core)["adapters"]["listen"] is not False:
+            raise ValueError("Installed listener is not paused")
+    elif (root / VOICE / "speech-test.wav" not in expected
+          or expected[root / VOICE / "speech-test.wav"] != digest(fixture / "speech-test.wav")):
         raise ValueError("Staged game inputs do not match the trial")
     name = PLUGINS + "SpeechBrokerVoiceAdapter.dll"
     adapter = observed.get(root / name)
     if adapter is None:
-        def adapter_pins(config):
-            return [(PureWindowsPath(row["real"]), row["sha256"])
-                    for row in config.get("vfs_pins", []) if row["path"] == name and "real" in row]
-
-        installed = adapter_pins(trial)
-        if len(installed) != 1 or installed != adapter_pins(state["configuration"]):
-            raise ValueError("Missing installed adapter pin")
-        path, adapter = installed[0]
-        if digest(Path(path)) != adapter:
-            raise ValueError("Installed adapter changed since dispatch")
+        _, adapter = installed_pin(trial, state, name)
     if not re.fullmatch("[0-9a-f]{64}", adapter):
         raise ValueError("Invalid voice adapter hash")
     return f"{len(observed)} pinned inputs, adapter {adapter[:12]}"

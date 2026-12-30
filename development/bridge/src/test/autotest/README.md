@@ -54,6 +54,8 @@ For the first check set only `adapters.listen` to `false` in the installed
 core as documented in the player guide. Pass `--model paused` and a new
 fixture directory. The scenario checks the scene, bridge, registered adapter,
 empty ASR source, subscriber registrations and one Papyrus roundtrip.
+Before changing settings, check the receipt and the installed pins with
+`python -IB verify_game.py <receipt.json> --fixture <inputDir> --model paused`.
 
 For a diagnostic replay, use `game_check.py --model turbo` (or `small`)
 with the WAV options below. In the same disposable profile, replace the four

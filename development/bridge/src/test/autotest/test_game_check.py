@@ -340,6 +340,47 @@ class CaptureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_capture.verify("".join(events), 80000, 1)
 
+    def test_paused_dispatch_needs_bound_core_and_adapter_without_audio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            scenario = root / "scenario.json"
+            scenario.write_text(json.dumps(game_check.scenario("se", 55, paused=True)))
+            pins = dict(configurationSha256="1" * 64, scenarioPlanSha256="2" * 64,
+                        scenarioBytesSha256=check_capture.digest(scenario), executorSourceSha256="3" * 64)
+            (root / "pins.json").write_text(json.dumps(pins))
+            adapter = root / "SpeechBrokerVoiceAdapter.dll"
+            adapter.write_bytes(b"adapter")
+            core = root / "speechbroker.json"
+            core.write_text('{"adapters":{"listen":false}}')
+            staged = [dict(destination=check_capture.PLUGINS + "devbench/config.json", sha256="a" * 64)]
+            actual = [dict(staged[0], destination="D:/Demo/Overwrite/" + staged[0]["destination"])]
+            vfs = [dict(path=folder + p.name, real=str(p), sha256=check_capture.digest(p))
+                   for folder, p in ((check_capture.HOME, core), (check_capture.PLUGINS, adapter))]
+            trial = dict(game_edition="se", overwrite="D:/Demo/Overwrite", staged_plugins=staged, vfs_pins=vfs)
+            state = dict(gameEdition="se", dispatchInputs=dict(pins, verifiedFields=list(pins)),
+                         preparedInputsAtDispatch=dict(stagedPlugins=actual), configuration=trial)
+
+            def check():
+                (root / "trial.json").write_text(json.dumps(trial))
+                return check_capture.check_inputs(root, state, paused=True)
+
+            self.assertIn(check_capture.digest(adapter)[:12], check())
+            with self.assertRaises(ValueError):
+                check_capture.check_inputs(root, state)
+            extra = dict(destination=check_capture.VOICE + "speech-test.wav", sha256="b" * 64)
+            staged.append(extra)
+            actual.append(dict(extra, destination="D:/Demo/Overwrite/" + extra["destination"]))
+            with self.assertRaisesRegex(ValueError, "only DevBench"):
+                check()
+            staged.pop()
+            actual.pop()
+            core.write_text('{"adapters":{"listen":true}}')
+            with self.assertRaisesRegex(ValueError, "changed since dispatch"):
+                check()
+            vfs[0]["sha256"] = check_capture.digest(core)
+            with self.assertRaisesRegex(ValueError, "not paused"):
+                check()
+
     def test_dispatch_must_refer_to_this_wav_and_adapter(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -392,6 +433,19 @@ class ResultTests(unittest.TestCase):
                  records=[self.record], noTextInjection=True, noBidsSubmitted=True),
             dict(kind="original-save-comparison", status="unchanged")]
 
+    def test_paused_receipt_still_requires_roundtrip_and_restoration(self):
+        steps = self.steps[:2] + self.steps[-1:]
+
+        def check(rows):
+            return verify_game.verify(self.receipt, self.state, rows, 0, model="paused")
+
+        self.assertEqual(check(steps), [])
+        for changed in (steps[1:], steps[:-1], steps[::2], self.steps):
+            with self.assertRaises(ValueError):
+                check(changed)
+        with self.assertRaises(ValueError):
+            verify_game.verify(self.receipt, self.state, steps, 0, model="turbo")
+
     def test_no_run_or_inferred_restoration_after_queue_timeout(self):
         old = dict(result="blocked", reason="Dashboard wait expired before launch")
         with self.assertRaisesRegex(ValueError, "Verify withdrawal"):
@@ -419,6 +473,25 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(verify_game.check_record(turbo, model="turbo"), (2250, 1.0))
         with self.assertRaises(ValueError):
             verify_game.check_record(turbo)
+
+    def test_turbo_keeps_complete_prohibitions_even_when_quoted(self):
+        row = dict(self.record, engineId="whisper-ru-turbo", winner="", outcome="никто - никто не заявился",
+                   subscribers={name: dict(vocabularyScore=0, denial="") for name in ("DemoGreedy", "DemoShared")})
+
+        def check(text, *, recorded=False):
+            return verify_game.check_record(dict(row, text=text), model="turbo",
+                                            recorded=recorded, negative=not recorded)
+
+        for phrase in ("«Не закрывай дверь».", '"Не закрывай дверь!"', "Не закрывай дверь"):
+            self.assertEqual(check(phrase), (2250, 0.0))
+        for phrase in ("«Закрывай дверь».", "«Не закрывай дверь.", '«Не закрывай дверь".',
+                       "Не «закрывай дверь».", "«Не закрывай дверь» потом."):
+            with self.subTest(phrase=phrase), self.assertRaises(ValueError):
+                check(phrase)
+        self.assertEqual(check("Дверьми не хлопай.", recorded=True), (2250, 0.0))
+        for phrase in ("Дверьми хлопай.", "Не дверьми хлопай.", "Дверьми не хвапать."):
+            with self.subTest(phrase=phrase), self.assertRaises(ValueError):
+                check(phrase, recorded=True)
 
     def test_related_final_record_and_restoration(self):
         with self.assertRaisesRegex(ValueError, "Native publications"):
