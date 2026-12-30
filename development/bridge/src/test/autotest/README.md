@@ -267,9 +267,11 @@ samples from the start of a 320-sample capture block. Keep the generated
 `recorded-phase.json` beside the fixture until verification. It is used
 to reconstruct the expected WAV exactly and never staged in the game.
 
-The recorded target is “Дверьми не хлопай”. The verifier checks its
-first two words and a distinct third word. Report the accuracy of the
-last verb separately. The following synthesized “Не закрывай дверь.”
+The recorded target is “Дверьми не хлопай”. Turbo must match all three
+words. For Small the verifier checks the first two words and a distinct
+third word. Report the accuracy of Small's last verb separately. A single
+balanced pair of quotes around a complete command is ignored only for
+word comparison. The following synthesized “Не закрывай дверь.”
 must match in full. Both prohibitions must reach separate settled
 auctions with zero vocabulary scores and no bids. The native capture
 must have eight passes and four unique publications. The test neither
