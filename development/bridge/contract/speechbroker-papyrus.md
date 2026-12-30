@@ -91,14 +91,28 @@ position, so declare that variant separately if needed. This check only uses the
 recognized text. It cannot recover a word lost in recognition, determine the full
 meaning of the phrase or prevent a subscriber from bidding independently.
 
-For example, if the decoder hears `не рискуй` as `мирискуй` and gives no other
-reading, the similarity to `рискуй` is 0.75. There is no standalone marker
-in that transcript. An alternative reading of `не рискуй` suppresses both
-matches. Ask the player to confirm consequential actions. Even a high
-similarity score cannot establish intent.
+If you declare only `рискуй`, a lone reading of `мирискуй` scores 0.75.
+Declare both `рискуй` and `не рискуй` in the same vocabulary and the bridge
+withholds that ambiguous match. It leaves the transcript intact and does
+not try a weaker command. A separate reading of `не рискуй` still blocks
+the conflicting match even if the subscriber declared only `рискуй`.
+
+This extra check applies when the pair differs by one standalone `не`
+and an approximate affirmative match has one or two extra characters
+after normalization and removal of spaces. The word count may match
+or there may be one extra space. In the latter case, both character
+positions corresponding to `не` must fall within the same word of
+at least three letters. This catches a split like `Две ремени хвапой`
+while leaving a separate `же` in `Дверьми же хлопай` alone.
+Ignoring spaces, if the negative takes no more character edits
+than the affirmative, the subscriber receives no match. An exact
+affirmative remains eligible. If the recognizer drops `не` completely
+and reports only the exact affirmative, the bridge cannot distinguish
+the two intentions. Ask for confirmation before consequential actions.
 
 For a bid linked to a vocabulary phrase, the bridge checks the markers again
-when the bid window closes. A correction or conflicting alternative can
+when the bid window closes. It retains the paired forms from the time of
+the bid even if the vocabulary changes. A correction or conflicting alternative can
 disqualify a pending bid. The original bid stays in the history. If the
 transcript changes during the decision, the bridge reconsiders it before
 sending events. A later correction does not replay a settled auction. A

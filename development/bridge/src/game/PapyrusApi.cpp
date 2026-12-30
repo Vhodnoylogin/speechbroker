@@ -264,10 +264,8 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 		// a refusal to everybody - which is why it is in the log too, so that the
 		// silence is visible.
 		auto        stored = UtteranceStore::Get().Find(a_id);
-		std::string phrase;
-		if (stored) {
-			phrase = SubscriptionRegistry::Get().Match(a_ns.c_str(), *stored).phrase;
-		}
+		const auto match = stored ? SubscriptionRegistry::Get().Match(a_ns.c_str(), *stored) : VocabularyMatch{};
+		const auto& phrase = match.phrase;
 
 		// THE STANDING DECLARATION IS NOT UNDERCUT BY A BID. Declare says what this
 		// subscriber does in general; the bid says what it would do with this one
@@ -293,7 +291,7 @@ std::vector<RE::BSFixedString> PapyrusApi::GetAlternatives(Tag, std::int32_t a_i
 		}
 
 		const bool accepted = UtteranceStore::Get().AddBid(a_id,
-			BidRecord{ a_ns.c_str(), a_confidence, costClass, a_greedy, phrase });
+			BidRecord{ a_ns.c_str(), a_confidence, costClass, a_greedy, phrase, match.pairedNe });
 
 		// There is no other way to tell "the subscriber kept quiet" from "the subscriber
 		// was late" out of the log, and the difference decides everything: in the first

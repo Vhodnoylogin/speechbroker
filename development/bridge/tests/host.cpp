@@ -581,7 +581,8 @@ namespace
 				const bool  greedy = _roster.Greedy(who.ns);
 				const float confidence = who.match.Confidence();
 				SpeechBroker::UtteranceStore::Get().AddBid(a_item.id,
-					SpeechBroker::BidRecord{ who.ns, confidence, who.costClass, greedy, who.match.phrase });
+					SpeechBroker::BidRecord{ who.ns, confidence, who.costClass, greedy, who.match.phrase,
+						who.match.pairedNe });
 				spdlog::info("bid {}: confidence {:.2f} on the vocabulary alone (the utterance "
 				             "was heard at {:.2f}, which is not this subscriber's business), "
 				             "phrase '{}', {}{}",

@@ -80,8 +80,11 @@ namespace SpeechBroker
 		       a_point == 0x2026;
 	}
 
-	Text::Normalized Text::Normalize(const std::string& a_text)
+	Text::Normalized Text::Normalize(const std::string& a_text, PairKey* a_pair)
 	{
+		if (a_pair) {
+			*a_pair = {};
+		}
 		Normalized result;
 		auto& out = result.text;
 		std::size_t start = 0;
@@ -90,12 +93,22 @@ namespace SpeechBroker
 			if (start == out.size()) {
 				return;
 			}
-			auto word = std::u32string_view(out).substr(start);
+			const auto token = std::u32string_view(out).substr(start);
+			auto word = token;
 			if (word.ends_with(U'\u0301')) {  // Optional written stress.
 				word.remove_suffix(1);
 			}
 			if (word == U"не" || word == U"нет") {
 				result.negations.emplace_back(index, word == U"не" ? Negation::Ne : Negation::Net);
+			}
+			if (a_pair && word != U"не") {
+				if (!a_pair->words.empty()) {
+					a_pair->words += U' ';
+				}
+				a_pair->words += token;
+				if (result.negations.empty()) {
+					a_pair->beforeNe += token.size();
+				}
 			}
 			++index;
 		};
@@ -137,6 +150,70 @@ namespace SpeechBroker
 			return 1.0f;
 		}
 
+		const auto distance = static_cast<float>(Distance(a_left, a_right));
+		const auto longest = static_cast<float>(std::max(a_left.size(), a_right.size()));
+		return std::max(0.0f, 1.0f - distance / longest);
+	}
+
+	namespace
+	{
+		// The position counts letters, excluding spaces. A two-letter
+		// slot inside a longer word can be a fused marker. A separate
+		// word like "же" in "дверьми же хлопай" cannot be a fusion.
+		bool InsideWord(std::u32string_view text, std::size_t position)
+		{
+			while (!text.empty()) {
+				const auto end = text.find(U' ');
+				const auto word = text.substr(0, end);
+				if (position < word.size()) {
+					return word.size() > 2 && position + 1 < word.size();
+				}
+				if (end == text.npos) {
+					break;
+				}
+				position -= word.size();
+				text.remove_prefix(end + 1);
+			}
+			return false;
+		}
+	}
+
+	bool Text::AmbiguousNe(const Normalized& a_heard, const Normalized& a_phrase,
+		const std::vector<std::size_t>& a_positions)
+	{
+		// Small can both fuse the marker and split another word in
+		// the same pass, as in "Две ремени хвапой". Count letters
+		// independently of that one extra boundary.
+		if (a_positions.empty() || !a_heard.negations.empty() || !a_phrase.negations.empty() ||
+		    a_heard.text.size() <= a_phrase.text.size() || a_heard.text.size() > a_phrase.text.size() + 3) {
+			return false;
+		}
+		auto heard = a_heard.text;
+		auto positive = a_phrase.text;
+		const auto spaces = std::erase(heard, U' ');
+		const auto expected = std::erase(positive, U' ');
+		if (spaces < expected || spaces > expected + 1 ||
+		    heard.size() <= positive.size() || heard.size() > positive.size() + 2) {
+			return false;
+		}
+		const auto edits = Distance(heard, positive);
+		for (const auto position : a_positions) {
+			if (spaces > expected && !InsideWord(a_heard.text, position)) {
+				continue;
+			}
+			auto negative = positive;
+			negative.insert(position, U"не");
+			// The opposite is only a veto. It never competes for a
+			// score, changes a margin or supplies a word to the player.
+			if (Distance(heard, negative) <= edits) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::size_t Text::Distance(const std::u32string& a_left, const std::u32string& a_right)
+	{
 		std::vector<std::size_t> previous(a_right.size() + 1);
 		std::vector<std::size_t> current(a_right.size() + 1);
 		for (std::size_t j = 0; j <= a_right.size(); ++j) {
@@ -152,8 +229,6 @@ namespace SpeechBroker
 			previous.swap(current);
 		}
 
-		const auto distance = static_cast<float>(previous[a_right.size()]);
-		const auto longest = static_cast<float>(std::max(a_left.size(), a_right.size()));
-		return std::max(0.0f, 1.0f - distance / longest);
+		return previous[a_right.size()];
 	}
 }

@@ -29,13 +29,24 @@ namespace SpeechBroker
 			std::vector<std::pair<std::size_t, Negation>> negations;
 		};
 
+		// Registration only. Pair phrases with identical words except for
+		// one standalone не. Record its position in the unspaced spelling.
+		struct PairKey
+		{
+			std::u32string words;
+			std::size_t    beforeNe{ 0 };
+		};
+
 		// Fold once per vocabulary entry, retaining positions of Russian
 		// negations before punctuation is discarded.
-		static Normalized Normalize(const std::string& a_text);
+		static Normalized Normalize(const std::string& a_text, PairKey* a_pair = nullptr);
 
 		static float Similarity(const Normalized& a_left, const Normalized& a_right);
+		static bool AmbiguousNe(const Normalized& a_heard, const Normalized& a_phrase,
+			const std::vector<std::size_t>& a_positions);
 
 	private:
+		static std::size_t Distance(const std::u32string& a_left, const std::u32string& a_right);
 		static char32_t Lower(char32_t a_point);
 		static bool     IsSpace(char32_t a_point);
 		static bool     IsPunct(char32_t a_point);

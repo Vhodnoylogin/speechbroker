@@ -136,6 +136,109 @@ These checks cover callback removal, replacement, reentry, exception isolation,
 concurrent unregistration and the shared packet snapshot. Their maintained source
 is `src/test/market-lifecycle.cpp`. They do not launch Skyrim or install files.
 
+To check [paired Russian commands](contract/speechbroker-papyrus.md), build
+`speechbroker-host`, then run the following from this directory. Use the
+actual path to the host executable for your generator.
+
+    python -IB -X utf8 ../tools/audiolab/tests/check_bridge_pairs.py build/tests/Release/speechbroker-host.exe
+
+The host declares both sides of 56 pairs for one subscriber. It checks
+the phrase, bid count and winner for 112 exact utterances. Another 84
+inputs join `не` to a neighbouring word. They must retain the input text
+and produce no bid. The test removes its temporary scenario and report.
+It exercises the bridge with text and does not measure recognition quality.
+
+To check the actual transcription, use the Audiolab Python environment,
+the built child, the b5130 DLL and a verified `whisper-ru-small` or
+`whisper-ru-turbo` directory. Run once with `--hints demo` and once
+with `--hints pair`.
+
+    & $python -IB -X utf8 ../tools/audiolab/tests/check_bridge_recording.py $hostExe --child $child --library $dll --weights $weights --hints demo
+
+The test sends four windows of the same recorded “Дверьми не хлопай”
+through Whisper and passes the unedited transcripts to one subscriber.
+It also checks the exact affirmative and negative as text controls. The
+subscriber declares both forms in either run. Only the decoder hints
+change. A bid for “Дверьми хлопай” on any recorded window fails the test
+even if nobody wins. This check uses neither Skyrim nor audio devices.
+
+### Paired recording results
+
+On 2026-12-30 UTC, `speechbroker-host` (`0448973cdcc8`) and the
+development child (`6d89e1736b65`, b5130 CPU) gave the following results
+for `inside-word.wav` (`0829c6ee7002`). Identifiers are SHA-256 prefixes.
+These 16 readings vary the boundaries of **one** recording. They measure
+the command selected by this subscriber, not the accuracy of each word.
+
+| Model | Hints | Negative awards | No bid | Opposite bids |
+|---|---|---:|---:|---:|
+| Small | demo | 1 | 3 | 0 |
+| Small | pair | 4 | 0 | 0 |
+| Turbo | demo | 4 | 0 | 0 |
+| Turbo | pair | 4 | 0 | 0 |
+
+The Small demo reading with only the leading padding was “Две ремени
+хвапой.” Before checking for a split word this produced a positive
+award. The same reading now produces no bid. In the complete adapter
+window Small retained “не” but still misheard the verb. The test has no
+game deadlines. Both exact controls passed in every run.
+
+### Synthesized command pairs
+
+To check both directions, set `$config` to an Audiolab JSON profile with a
+local Piper voice. Keep the native paths above and run both sets for each
+weight directory.
+
+    foreach ($set in 'main', 'validation') {
+        & $python -IB -X utf8 ../tools/audiolab/tests/check_bridge_recording.py $hostExe --child $child --library $dll --weights $weights --synthesized $set --config $config
+        if ($LASTEXITCODE) { throw "Failed $set with $weights" }
+    }
+
+One subscriber declares just the current pair. Whisper gets the same two
+sorted hints for both readings. The test passes the original transcript
+to the bridge, then checks bids against the known spoken reference.
+An exact transcript matches every word, ignoring case and punctuation.
+The bridge can award the correct command despite a spelling error. For a
+missing, extra or displaced “не” or a punctuation-only result, the check
+requires zero bids. Even a losing bid for the opposite command fails it.
+
+On 2026-12-30 UTC the development host `b010d6e23788` and child
+`a1d5edbafc8f` ran these tests with Piper Irina Medium, b5130 CPU
+and automatic thread selection. The same build repeated the four
+[recorded checks](#paired-recording-results) with identical decisions.
+All identifiers here are SHA-256 prefixes.
+
+| Model | Set | Exact words | Affirmative awards | Negative awards | No bid | Opposite bids |
+|---|---|---:|---:|---:|---:|---:|
+| Small | main | 58/64 | 32/32 | 30/32 | 2 | 0 |
+| Small | validation | 47/48 | 24/24 | 23/24 | 1 | 0 |
+| Turbo | main | 62/64 | 32/32 | 31/32 | 1 | 0 |
+| Turbo | validation | 48/48 | 24/24 | 24/24 | 0 | 0 |
+
+Each model heard the same 112 synthetic utterances from one voice.
+These tests omit game deadlines, microphones and speaker acoustics.
+
+If Whisper turns a negative into its exact affirmative, a text subscriber
+cannot tell the two inputs apart. The recording test can detect this
+because it knows what was spoken. Ask for confirmation before acting on
+a command with serious consequences.
+
+In a separate diagnostic, we reversed the two outputs of
+[`contrasts`](../tools/audiolab/tests/compare_decoding.py) within each
+of four difficult pairs, keeping the sorted hints unchanged. With the
+negative first, all eight affirmatives and four negatives across the two
+models won the correct command. These four negative readings drew no bid.
+
+| Spoken negative | Model | Unedited transcript |
+|---|---|---|
+| Не рискуй. | Small | Мирискуй. |
+| Пока не иди за мной. | Small | ПОКО НИДИ ЗА МНОЙ |
+| Он мне не доверяет. | Small | `.` |
+| Дверьми не хлопай. | Turbo | двери мини хлопай |
+
+The last line used synthetic speech. Turbo kept the marker on the
+human recording of that sentence in all eight windows and hint combinations.
+
 ## The layout
 
     contract/       the public contract: the ABI, the in-game API, the space of keys
