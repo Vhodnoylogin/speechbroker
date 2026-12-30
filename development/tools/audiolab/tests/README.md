@@ -4,6 +4,32 @@ See [worker setup and commands](../docs/voice-worker.md). Use the isolated
 worker and a disposable directory outside Git. No test here needs a game,
 microphone, speakers, a cloud service or a real conversation.
 
+## Delayed playback in a spoken turn, 2026-12-30 UTC
+
+The memory driver can route playback back to input one second after the
+guard. Before the waveform check, the client received “Сделай скриншот”,
+“Я готов” and “Сейчас проверю сцену” as player replies to the same prompts.
+With the check, all three returned `playback` and `listenError=incomplete`,
+without a transcript. The standalone [client test](check_voice_turn.py)
+includes the screenshot case and an independent answer.
+
+Run `tests/check_prompt_copies.py` with the Audiolab interpreter to repeat
+the waveform comparison. It uses Irina Medium, 12 prompts and 11.025, 16,
+22.05, 44.1 and 48 kHz simulated inputs. Each returned signal is delayed,
+inverted, scaled to 42 percent and mixed with low-level noise. The worker
+detected 60 of 60 copies. It rejected none of the 660 unrelated pairs,
+including near phrases, or the 480 pairings with 40 independent recordings
+including cuts. This checks copy detection alone. Normal transcription
+may still refuse silence or a cut word.
+
+The check takes the strongest 400 ms within the first two seconds of the
+captured buffer and looks for the same waveform anywhere in this prompt.
+Absolute normalized correlation must reach 0.96. No word list is involved.
+Room acoustics, high noise, clipping, time stretching and partial overlap
+are outside the measured result. This does not replace a physical echo
+canceller. A second independent rendering with identical samples is also
+a copy for this check. Individual `listen` and `transcribe` are unchanged.
+
 ## Short answers to a spoken prompt, 2026-12-30 UTC
 
 Run `tests/check_short_replies.py --config <profile>` with the Audiolab

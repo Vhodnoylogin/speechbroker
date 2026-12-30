@@ -116,7 +116,10 @@ checkout containing `Broker.speak_listen`. Supply its actual location.
 & $python -IB -X utf8 "$lab\tests\check_voice_turn.py" --autotest ..\skyrim-autotest
 ```
 
-The check synthesizes “Я не готов.” into a temporary WAV. It verifies a busy
+The check first returns an exact copy of “Сделай скриншот.” through the
+memory driver after a one-second delay. The worker must retain the playback
+receipt and refuse that copy as `incomplete`. The check then synthesizes
+“Я не готов.” into a temporary WAV. It verifies a busy
 reservation, a different spoken prompt followed by that reply, and a new
 prompt followed by silence. Add `--all` for additional commands, negative
 answers and an open question. No game or system audio device is used.
@@ -304,8 +307,14 @@ All six fields are mandatory. The capture window uses the same limits as
 
 The IDs shown are the simulator's. Use `devices` for real selection. Both
 locks cover model startup, rendering, one output, drain and close, the guard,
-then one input until close. The pause helps with residual sound. It cannot
-cancel room echo. A reply during playback or the guard will be missed.
+then one input until close. A reply during playback or the guard will be missed.
+After capture, `speakListen` checks for a delayed digital copy of its own
+prompt before recognition. A close waveform match returns the playback
+receipt and `listenError.code = "incomplete"`. No transcript is delivered.
+Check recording routing if this persists. Identical words alone never trigger
+the check. Short fragments, distortion or room echo can still get through.
+Keep the guard and use a headset when possible. A separate `listen` request
+has no access to audio from previous operations.
 Recognition runs after releasing the devices. The capture clock starts with
 the input, and `utteranceId` equals the request ID.
 

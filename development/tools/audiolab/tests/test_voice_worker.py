@@ -40,6 +40,50 @@ def run(provider, *lines):
     return [json.loads(line) for line in output.getvalue().splitlines()]
 
 
+class PromptCopy(unittest.TestCase):
+    def setUp(self):
+        self.rng = np.random.default_rng(251)
+        self.forever = float("inf")
+
+    def test_delayed_copy_at_every_chunk_edge_after_gain_or_inversion(self):
+        # Only a suffix of the output returns. Exercise both sides of
+        # the overlap as well as the very last valid starting point.
+        prompt = self.rng.normal(0, .1, 65000).astype("float32")
+        stride = 32768 - 6400 + 1
+        for start in (0, stride - 1, stride, stride + 1, 2 * stride, len(prompt) - 6400):
+            echo = prompt[start:start + 6400] * -.24 + self.rng.normal(0, .0001, 6400)
+            with self.subTest(start=start):
+                self.assertTrue(voice_io.playback_copy(prompt, echo, self.forever))
+
+    def test_first_speech_after_preroll_at_different_endpoint_rates(self):
+        from audiolab.capture import to_16k
+        from audiolab.playback import Player
+
+        # A band-limited signal of changing pitch survives rate conversion.
+        t = np.arange(9600) / 16000
+        prompt = np.pad(.1 * np.sin(2 * np.pi * (175 * t + 250 * t * t)), (2560, 6400)).astype("float32")
+        for rate in (11025, 16000, 22050, 44100, 48000):
+            audio = Player._resample(prompt, rate)
+            capture = to_16k(np.pad(audio, (rate // 2 + 7, 2 * rate)), rate)
+            with self.subTest(rate=rate):
+                self.assertTrue(voice_io.playback_copy(prompt, capture, self.forever))
+
+    def test_independent_audio_floor_and_clicks_are_not_voice_copies(self):
+        prompt = self.rng.normal(0, .1, 16000)
+        self.assertFalse(voice_io.playback_copy(prompt, self.rng.normal(0, .1, 16000), self.forever))
+        self.assertFalse(voice_io.playback_copy(prompt, prompt[:6399], self.forever))
+        self.assertFalse(voice_io.playback_copy(prompt[:6399], prompt, self.forever))
+        for signal in (np.zeros(16000), np.full(16000, .3), prompt * .001,
+                       np.pad(np.ones(30), (3009, 9000))):
+            self.assertFalse(voice_io.playback_copy(signal, signal, self.forever))
+
+    def test_no_search_past_the_turn_deadline(self):
+        x = self.rng.normal(0, .1, 16000)
+        with self.assertRaises(voice.VoiceError) as expired:
+            voice_io.playback_copy(x, x, 0)
+        self.assertEqual(expired.exception.code, "timeout")
+
+
 class Prosody(unittest.TestCase):
     def test_exact_final_window_and_pcm16_noise_floor(self):
         from audiolab.engine.prosody import track_f0
@@ -783,6 +827,24 @@ class Audio(unittest.TestCase):
             self.provider.synth.say.assert_not_called()
             play.assert_not_called()
             listen.assert_not_called()
+            self.assertFalse(self.lock.exists())
+
+    def test_prompt_loopback_preserves_receipt_without_asr_or_retry(self):
+        prompt = np.random.default_rng(1228).normal(0, .1, 16000).astype("float32")
+        self.provider.synth.say.return_value = prompt
+        with patch.object(voice_io, "select"), patch.object(voice_io, "play_reserved") as play, \
+                patch.object(voice_io, "listen_reserved", return_value=(np.pad(prompt, (123, 900)), 0)) as listen, \
+                patch.object(voice.time, "sleep"):
+            raw = encode(request("speakListen", "copy", **self.turn))
+            reply, repeated = run(self.provider, raw, raw)
+            result = reply["result"]
+            self.assertEqual(set(result), {"playback", "listenError"})
+            self.assertTrue(result["playback"]["played"])
+            self.assertEqual(result["listenError"]["code"], "incomplete")
+            self.assertEqual(repeated["error"]["code"], "invalid_request")
+            play.assert_called_once()
+            listen.assert_called_once()
+            self.provider.recognizer.recognize.assert_not_called()
             self.assertFalse(self.lock.exists())
 
     def test_one_reservation_until_capture_closes_and_one_final_after_release(self):

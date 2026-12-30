@@ -447,6 +447,9 @@ class Voice:
                 recorded, offset = voice_io.listen_reserved(
                     args["inputId"], args["maxMs"], deadline, self.threshold, self.pause_ms)
             check_time(deadline)
+            if voice_io.playback_copy(pcm, recorded, deadline):
+                raise VoiceError("incomplete", "Input contains a copy of the spoken prompt")
+            check_time(deadline)
             utterance = self.recognize(key, recorded, offset, deadline, live=True)
             check_time(deadline)
             return {"playback": playback, "utterance": utterance}

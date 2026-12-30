@@ -18,6 +18,15 @@ def check(ok, reason):
         raise RuntimeError(reason)
 
 
+def memory_endpoints(worker):
+    endpoints = worker.devices()
+    src, = endpoints["inputs"]
+    dst, = endpoints["outputs"]
+    check(src["name"] == dst["name"] == "Speech Broker memory test [Windows WASAPI]",
+          "Test endpoint not selected")
+    return src["id"], dst["id"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--autotest", type=Path, required=True, help="Trusted Skyrim Autotest checkout")
@@ -33,6 +42,18 @@ def main():
         status = renderer.status()
         check(status.get("speakListen") is True and status["asr"] and status["tts"], "Voice setup incomplete")
         lock = Path(folder) / "listen.lock"
+        # With no reply fixture the memory driver returns the prompt itself
+        # after one second of silence, well after the configured guard.
+        with patch.dict(os.environ):
+            os.environ.pop("SPEECHBROKER_TEST_REPLY_WAV", None)
+            with Broker(LAB / "tests/loopback", **options, lock=lock) as loop:
+                src, dst = memory_endpoints(loop)
+                echo = loop.speak_listen("Сделай скриншот.", voice=args.voice, input_id=src,
+                                         output_id=dst, echo_guard_ms=250, max_ms=6000)
+                check(echo["playback"]["played"] and "utterance" not in echo
+                      and echo["listenError"]["code"] == "incomplete" and not lock.exists(),
+                      "A delayed copy was accepted or the prompt receipt was lost")
+                print("PASS delayed digital copy, playback + incomplete, no utterance")
         for index, reference in enumerate(RESPONSES if args.all else RESPONSES[1:2]):
             path = Path(folder) / f"answer-{index}.wav"
             renderer.render(reference, voice=args.voice, wav=path)
@@ -40,15 +61,11 @@ def main():
             # below are addressed to the isolated memory driver.
             with patch.dict(os.environ, SPEECHBROKER_TEST_REPLY_WAV=str(path)), \
                     Broker(LAB / "tests/loopback", **options, lock=lock) as worker:
-                inputs = worker.devices()
-                src, = inputs["inputs"]
-                dst, = inputs["outputs"]
-                check(src["name"] == dst["name"] == "Speech Broker memory test [Windows WASAPI]",
-                      "Test endpoint not selected")
+                src, dst = memory_endpoints(worker)
 
                 def turn(limit=6000):
-                    return worker.speak_listen(PROMPT, voice=args.voice, input_id=src["id"],
-                                               output_id=dst["id"], echo_guard_ms=250, max_ms=limit)
+                    return worker.speak_listen(PROMPT, voice=args.voice, input_id=src,
+                                               output_id=dst, echo_guard_ms=250, max_ms=limit)
 
                 lock.write_bytes(b"other")
                 try:
