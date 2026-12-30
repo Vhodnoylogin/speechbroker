@@ -37,6 +37,36 @@ are outside the measured result. This does not replace a physical echo
 canceller. A second independent rendering with identical samples is also
 a copy for this check. Individual `listen` and `transcribe` are unchanged.
 
+### Autotest integration with Voice v1 preview r3
+
+`SpeechBroker-Voice-v1-preview-r3.zip` from `636ad57` has SHA-256
+`1cabd7ecf4e270ade0759d58decd5645dfc85e05adf12afc102e46fd0769a8ab`.
+The Skyrim Autotest team reported 16/16 simulated turns through MCP
+from its 0.7.0 VR archive (`a11871a`). Each model ran the same eight
+cases. The worker supplied speech or a listening error. Autotest made
+the decisions below.
+
+| Input after playback | Result on both Small and Turbo |
+|---|---|
+| A returned “Снять” alone or a quiet copy before “Снять не надо” | Playback receipt and `incomplete`, no text or action |
+| Independent “Снять не надо” or “Не снимай” | Stop |
+| “Я не готова” | Wait |
+| “Я готов” | Ready |
+| “Сделай скриншот” | Screenshot request |
+| Open question | Speech |
+
+Autotest also checked duplicate rejection, silence and a final spoken
+notice. The simulator used no microphone, speakers or running game.
+
+Separately, the Speech Broker [dialogue check](check_dialogue.py) with
+`--measure --negation all --long --loopback` and four CPU threads kept
+“не” in all 36 boundary variations of a single recording with each
+model. Small misheard one word each time. Turbo matched every word.
+The median warm client time across seven recordings was 1,681 ms with
+Small and 5,634 ms with Turbo. These measurements exclude capture and
+playback. The [continuous speech](#continuous-speech) results repeated
+with both profiles.
+
 ## Short answers to a spoken prompt, 2026-12-30 UTC
 
 Run `tests/check_short_replies.py --config <profile>` with the Audiolab
