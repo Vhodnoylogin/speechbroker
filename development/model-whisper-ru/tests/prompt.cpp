@@ -118,6 +118,20 @@ int main()
 	check(prompt.Select(quiet).text == choice.text, "retain closed alternatives on a quiet onset");
 	prompt.Set(options, { " ИМЯ! ", " ", "стой", "где ты? ", "жди…" });
 	check(prompt.First() == "где ты? ИМЯ! стой... жди…", "keep case and punctuation in the CPU vocabulary");
+	prompt.Set(options, { "бери", "не бери", "стой", " ", "не стой" });
+	check(prompt.First() == "не бери... не стой... бери... стой...", "count only usable hints");
+	std::vector<std::string> many{ "бери", "не бери", "стой", "не стой", "спеши", "не спеши",
+		"иди", "стреляй", "жди", "прыгай", "молчи", "рискуй", " " };
+	prompt.Set(options, many);
+	check(prompt.First().ends_with("молчи... рискуй..."), "keep pauses through twelve nonempty hints");
+	many.emplace_back("не рискуй");
+	prompt.Set(options, many);
+	check(prompt.First() == "не бери, не стой, не спеши, не рискуй, бери, стой, спеши, иди, стреляй, жди, прыгай, молчи, рискуй." &&
+	      prompt.Select(quiet).text == prompt.First() && prompt.Select(noisy).text == prompt.First(),
+		"larger vocabularies need one closed list for all onsets");
+	many.insert(many.end(), { "один!", "два,", "три;", "четыре:", "пять?" });
+	prompt.Set(options, many);
+	check(prompt.First().ends_with("рискуй, один! два, три; четыре: пять?"), "never double the caller's punctuation");
 	prompt.Set(options, { "Слово" });
 	check(prompt.First() == "Слово", "single hint or stale alternatives");
 	options.device = "cuda";

@@ -884,7 +884,7 @@ foreach ($kind in 'pair', 'demo') {
     python -IB check_bridge_recording.py @common --hints $kind
     if ($LASTEXITCODE) { throw "Recording check failed for $kind" }
 }
-foreach ($set in 'main', 'validation') {
+foreach ($set in 'main', 'validation', 'full') {
     python -IB check_bridge_recording.py @common --synthesized $set
     if ($LASTEXITCODE) { throw "Pair check failed for $set" }
 }
@@ -917,6 +917,32 @@ and a separate set of 24. The intended side received the bid on 112/112
 inputs. Wording after normalization matched on 62/64 and 48/48.
 These checks gave the recognizer both alternatives. A free-form response
 to an Autotest prompt does not have that advantage.
+
+#### Forty simultaneous hints
+
+`--synthesized full` sends the same 112 takes with 40 active phrases
+per group. The first two groups each exercise 20 pairs. The final 16
+pairs compete alongside the first four. The native child and the C++
+subscriber receive the same sorted spelling and no answer key. The
+check rejects a wrong bid even if the auction selected no winner. A
+changed marker requires no bid and counts as an abstention.
+
+With pauses after every option, 100/112 readings matched. In five
+cases the expected decisions failed, including three bids for a different
+phrase. None of those bids won. “Спеши” became repeated “Не спеши”,
+which earned no bid. The isolated Q4_K comparison varied the number of
+active hints across 2, 3, 4, 6, 8, 12, 20, 32 and 40 for three pairs.
+Pauses preserved more words through 12 hints and protected “не” through
+four. At 20 the two formats tied on word edits. At 32 and 40 the comma
+list with a final period made fewer errors. The new child keeps short
+lists unchanged and uses the latter format above 12. Both formats keep
+the same hints, order and full inference window.
+
+With this change, 108/112 readings matched word for word. All 56
+affirmatives and 55 negatives received the intended award. One negative
+had no bid. The synthetic “Дверьми не хлопай” still sounded like
+“Двери мини хлопай” in the full list. There were no wrong bids.
+The threshold is empirical for this voice, model and set of commands.
 
 For the installed CPU policy use `--auto-threads` on
 [compare_native.py](compare_native.py). Without that flag the benchmark

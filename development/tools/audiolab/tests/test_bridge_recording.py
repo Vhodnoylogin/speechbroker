@@ -108,6 +108,41 @@ class BridgeRecording(unittest.TestCase):
                 RuntimeError, "1 unexpected decisions"):
             recording.verify_pairs("host", [pair], readings)
 
+    def test_wrong_bid_fails_even_when_the_auction_did_not_choose_anyone(self):
+        report = ("utterance 1: 'стреляй... рискуй...'\n    bids      : 1\n"
+                  "        test.pairs  0.42  cheap  phrase 'стреляй'\n    won       : nobody\n")
+        with self.assertRaisesRegex(RuntimeError, "1 unexpected decisions"):
+            verify(report, [("стреляй... рискуй...", "рискуй")])
+        with self.assertRaisesRegex(RuntimeError, "1 unexpected decisions"):
+            verify(report, [("стреляй... рискуй...", None)])
+
+    def test_full_vocabulary_uses_identical_competitors_for_both_readings_and_bids(self):
+        import numpy as np
+
+        def synthetic(voice, pairs, controls):
+            for yes, no in pairs:
+                yield "affirmative", np.ones(320), yes
+                yield "negative", np.ones(320), no
+
+        refs = [text for p in recording.NEGATION_PAIRS + recording.CHECK_PAIRS for text in p]
+        with patch.object(recording, "contrasts", synthetic), patch.object(recording.wire, "exchange") as sent, \
+                patch.object(recording, "aligned", side_effect=lambda pcm: pcm), \
+                patch.object(recording, "exchange_audio", side_effect=[(s, 50) for s in refs]) as audio:
+            groups = list(recording.full_readings(None, None, [], 320000))
+        self.assertEqual([len(pairs) for pairs, _, _ in groups], [20, 20, 16])
+        self.assertEqual([r[1] for _, _, rows in groups for r in rows], refs)
+        self.assertEqual([c.args[3] for c in audio.call_args_list], list(range(1, 113)))
+        self.assertEqual(sent.call_count, 3)
+        for message, (pairs, hints, rows) in zip(sent.call_args_list, groups):
+            self.assertEqual(len(set(hints)), 40)
+            self.assertEqual(message.args[-1], recording.vocabulary_frame(sorted(hints)))
+            with patch.object(recording, "run_host") as host:
+                stats = recording.verify_pairs("host", pairs, rows, vocabulary=hints)
+            self.assertEqual(stats["exact"], len(rows))
+            expected = [(r[1], r[1].lower().rstrip(".!?")) for r in rows]
+            self.assertTrue(all(command in hints for _, command in expected))
+            host.assert_called_once_with("host", hints, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

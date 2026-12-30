@@ -214,8 +214,11 @@ def main():
     parser.add_argument("--turns", type=int, choices=(1, 2, 3, 4))
     parser.add_argument("--model", choices=("small", "turbo", "paused"), default="small")
     parser.add_argument("--fixture", type=Path, help="Also verify file capture and native publications")
+    parser.add_argument("--full-vocabulary", action="store_true", help="Check all 40 hints for the entire replay")
     args = parser.parse_args()
     paused = args.model == "paused"
+    if args.full_vocabulary and (paused or not args.fixture):
+        parser.error("--full-vocabulary needs a replay --fixture")
     if paused and (not args.fixture or args.turns is not None):
         parser.error("Use --model paused with --fixture and no --turns")
     args.turns = 0 if paused else args.turns or 1
@@ -234,7 +237,8 @@ def main():
         if paused:
             detail = check_capture.check_inputs(args.fixture, state, paused=True)
         else:
-            published, detail = check_capture.check_run(args.fixture, state, run, args.turns, model=args.model)
+            published, detail = check_capture.check_run(args.fixture, state, run, args.turns, model=args.model,
+                                                       full_vocabulary=args.full_vocabulary)
             radio = (args.fixture / "radio-check.wav").is_file()
         audio = f", {detail}"
     with (run / "steps.jsonl").open(encoding="utf-8") as stream:

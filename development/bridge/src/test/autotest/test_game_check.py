@@ -66,6 +66,27 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(count, 7)
         self.assertFalse(copies)
 
+    def test_full_vocabulary_changes_only_hints_in_the_test_observer(self):
+        normal = game_check.papyrus_sources()
+        expanded = game_check.papyrus_sources(full_vocabulary=True)
+        name = "SpeechBrokerDemoObserver.psc"
+        observer = expanded.pop(name).decode("utf-8-sig").splitlines()
+        plain = normal.pop(name).decode("utf-8-sig").splitlines()
+        self.assertEqual(normal, expanded)
+        start = observer.index("    string[] hints = new string[37]")
+        end = observer.index('    SpeechBroker.RegisterVocabulary("DemoObserver", hints)')
+        self.assertEqual(plain, observer[:start] + observer[end + 1:])
+        self.assertEqual(end - start, 38)
+        hints = set()
+        for i, line in enumerate(observer[start + 1:end]):
+            self.assertTrue(line.startswith(f'    hints[{i}] = "'))
+            hints.add(line.split('"')[1])
+        self.assertEqual(len(hints), 37)
+        self.assertFalse(hints.intersection({"закрой дверь", "дверьми не хлопай",
+                                             "не закрывай дверь", "проверка связи"}))
+        with self.assertRaises(ValueError):
+            game_check.full_observer(b"missing declaration")
+
     def test_refuse_unexpected_demo_dialogs(self):
         read = Path.read_bytes
 
@@ -305,6 +326,19 @@ class CaptureTests(unittest.TestCase):
         ids, summary = check_capture.verify("".join(self.events), 80000, 1)
         self.assertEqual(ids, [1])
         self.assertIn("probe silent", summary)
+
+    def test_full_vocabulary_must_cover_every_pass_in_the_native_log(self):
+        full = self.entry("VOCABULARY", 40)
+        partial = self.entry("VOCABULARY", 3)
+        start, first, rest = "".join(self.events[:3]), self.events[3], "".join(self.events[4:])
+        log = start + partial + full + first + full + rest
+        ids, result = check_capture.verify(log, 80000, 1, full_vocabulary=True)
+        self.assertEqual(ids, [1])
+        self.assertIn("40 active hints", result)
+        for before, middle in (("", ""), (partial, full), (full + partial, ""),
+                               (full, partial + full), ("player text " + full, "")):
+            with self.subTest(before=before, middle=middle), self.assertRaisesRegex(ValueError, "40 active"):
+                check_capture.verify(start + before + first + middle + rest, 80000, 1, full_vocabulary=True)
 
     def test_requested_model_must_match_probe_and_result(self):
         original = "".join(self.events)
