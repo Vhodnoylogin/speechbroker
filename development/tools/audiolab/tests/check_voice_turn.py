@@ -27,6 +27,18 @@ def memory_endpoints(worker):
     return src["id"], dst["id"]
 
 
+def mixed_reply(renderer, folder, voice):
+    """Simulate a quiet return of the prompt just before the player's objection."""
+    import numpy as np
+    from audiolab.voice import read_pcm, write_pcm
+
+    output, answer, mixed = (folder / name for name in ("prompt.wav", "objection.wav", "mixed.wav"))
+    renderer.render("Снять.", voice=voice, wav=output)
+    renderer.render("Снять не надо.", voice=voice, wav=answer)
+    write_pcm(mixed, np.concatenate((-.23 * read_pcm(output), read_pcm(answer))))
+    return str(mixed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--autotest", type=Path, required=True, help="Trusted Skyrim Autotest checkout")
@@ -34,7 +46,7 @@ def main():
     parser.add_argument("--voice", default="ru_RU-irina-medium")
     parser.add_argument("--all", action="store_true", help="Also run complete commands and an open question")
     args = parser.parse_args()
-    sys.path.insert(0, str(args.autotest.resolve() / "development/common/src/main"))
+    sys.path[:0] = [str(LAB), str(args.autotest.resolve() / "development/common/src/main")]
     from skyrim_autotest.speech_broker import Broker, VoiceError
 
     options = dict(python=Path(sys.executable), config=args.config.resolve())
@@ -54,6 +66,17 @@ def main():
                       and echo["listenError"]["code"] == "incomplete" and not lock.exists(),
                       "A delayed copy was accepted or the prompt receipt was lost")
                 print("PASS delayed digital copy, playback + incomplete, no utterance")
+        if args.all:
+            mixed = mixed_reply(renderer, Path(folder), args.voice)
+            with patch.dict(os.environ, SPEECHBROKER_TEST_REPLY_WAV=mixed), \
+                    Broker(LAB / "tests/loopback", **options, lock=lock) as loop:
+                src, dst = memory_endpoints(loop)
+                echo = loop.speak_listen("Снять.", voice=args.voice, input_id=src, output_id=dst,
+                                         echo_guard_ms=250, max_ms=8000)
+                check(echo["playback"]["played"] and "utterance" not in echo
+                      and echo["listenError"]["code"] == "incomplete" and not lock.exists(),
+                      "Mixed prompt and answer were delivered as player speech")
+                print("PASS quieter copy before a separate answer, playback + incomplete, no utterance")
         for index, reference in enumerate(RESPONSES if args.all else RESPONSES[1:2]):
             path = Path(folder) / f"answer-{index}.wav"
             renderer.render(reference, voice=args.voice, wav=path)

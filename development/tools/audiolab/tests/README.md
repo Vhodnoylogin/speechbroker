@@ -18,12 +18,19 @@ the waveform comparison. It uses Irina Medium, 12 prompts and 11.025, 16,
 22.05, 44.1 and 48 kHz simulated inputs. Each returned signal is delayed,
 inverted, scaled to 42 percent and mixed with low-level noise. The worker
 detected 60 of 60 copies. It rejected none of the 660 unrelated pairs,
-including near phrases, or the 480 pairings with 40 independent recordings
-including cuts. This checks copy detection alone. Normal transcription
-may still refuse silence or a cut word.
+the 560 comparisons between opposite members of 56 command pairs in both
+directions, or the 480 pairings with 40 independent recordings including
+cuts. This checks copy detection alone. Normal transcription may still
+refuse silence or a cut word.
 
-The check takes the strongest 400 ms within the first two seconds of the
-captured buffer and looks for the same waveform anywhere in this prompt.
+The strongest 400 ms can belong to a louder player reply. Testing just
+that window missed a quiet “Снять.” before “Снять не надо.” The worker
+also tests 400 ms beginning at the first sustained signal above the
+configured capture threshold. Both windows are within the first two
+seconds of the input. With the earlier probe the worker detected all 660
+mixed turns. Each concatenated a copy at 23 percent amplitude and an
+independent reply before the simulated device conversion. A matching
+window can occur anywhere in the output prompt.
 Absolute normalized correlation must reach 0.96. No word list is involved.
 Room acoustics, high noise, clipping, time stretching and partial overlap
 are outside the measured result. This does not replace a physical echo

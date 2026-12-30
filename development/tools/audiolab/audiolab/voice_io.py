@@ -140,11 +140,11 @@ def play_reserved(output_id, pcm, deadline):
         raise VoiceError("device_error", "Cannot confirm complete playback") from exc
 
 
-def playback_copy(prompt, recording, deadline):
+def playback_copy(prompt, recording, deadline, threshold=120):
     """Reject a delayed digital copy of this turn's output, before ASR sees it.
 
-    Compare waveforms, never the words. Look for the strongest 400 ms near
-    input onset anywhere in the prompt, even after a gain or polarity change.
+    Compare waveforms, never the words. Look for the onset and the strongest
+    400 ms anywhere in the prompt, even after a gain or polarity change.
     This catches loopback routing. It is not acoustic echo cancellation.
     """
     import numpy as np
@@ -157,11 +157,28 @@ def playback_copy(prompt, recording, deadline):
         return False
     frames = recording[:count * block].reshape(count, block)
     energy = frames.var(axis=1, dtype=np.float64)
-    pos = np.convolve(energy, np.ones(span), mode="valid").argmax()
-    # A constant signal, room floor or an isolated click is insufficient.
-    if np.count_nonzero(energy[pos:pos + span] > 1e-6) < 4:
-        return False
-    probe = frames[pos:pos + span].ravel().astype(np.float64)
+    peak = int(np.convolve(energy, np.ones(span), mode="valid").argmax())
+    # A louder answer can hide an earlier, quieter copy. Also probe the
+    # first sustained signal using the capture gate on the resampled audio.
+    loud = energy >= (threshold / 32768) ** 2
+    runs = np.convolve(loud, np.ones(ONSET_BLOCKS), mode="valid")
+    starts = np.flatnonzero(runs == ONSET_BLOCKS)
+    first = min(int(starts[0]), count - span) if starts.size else peak
+    positions = (peak, first) if first != peak else (peak,)
+    for pos in positions:
+        # A constant signal, room floor or an isolated click is insufficient.
+        if np.count_nonzero(energy[pos:pos + span] > 1e-6) < 4:
+            continue
+        if _matches_prompt(prompt, frames[pos:pos + span].ravel(), deadline):
+            return True
+    return False
+
+
+def _matches_prompt(prompt, samples, deadline):
+    import numpy as np
+
+    width = len(samples)
+    probe = samples.astype(np.float64)
     probe -= probe.mean()
     probe /= np.linalg.norm(probe)
 

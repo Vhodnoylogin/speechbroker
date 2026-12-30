@@ -77,6 +77,24 @@ class PromptCopy(unittest.TestCase):
                        np.pad(np.ones(30), (3009, 9000))):
             self.assertFalse(voice_io.playback_copy(signal, signal, self.forever))
 
+    def test_quiet_prompt_before_a_louder_answer_is_not_player_speech(self):
+        prompt = self.rng.normal(0, .1, 6400).astype("float32")
+        reply = self.rng.normal(0, .2, 9600).astype("float32")
+        unrelated = self.rng.normal(0, .1, 6400).astype("float32")
+        for lead in (0, 4800, 12800):
+            history = self.rng.normal(0, .0005, lead)
+            for first, expected in ((prompt, True), (unrelated, False)):
+                audio = np.concatenate((history, first * -.12, np.zeros(3200), reply))
+                with self.subTest(lead=lead, expected=expected):
+                    self.assertEqual(voice_io.playback_copy(prompt, audio, self.forever), expected)
+
+    def test_first_probe_uses_the_configured_gate(self):
+        prompt = self.rng.normal(0, .002, 6400).astype("float32")
+        reply = self.rng.normal(0, .2, 9600).astype("float32")
+        audio = np.concatenate((prompt, np.zeros(3200), reply))
+        self.assertTrue(voice_io.playback_copy(prompt, audio, self.forever, threshold=40))
+        self.assertFalse(voice_io.playback_copy(prompt, audio, self.forever, threshold=120))
+
     def test_no_search_past_the_turn_deadline(self):
         x = self.rng.normal(0, .1, 16000)
         with self.assertRaises(voice.VoiceError) as expired:

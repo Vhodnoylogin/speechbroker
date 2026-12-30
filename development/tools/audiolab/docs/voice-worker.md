@@ -121,8 +121,11 @@ memory driver after a one-second delay. The worker must retain the playback
 receipt and refuse that copy as `incomplete`. The check then synthesizes
 “Я не готов.” into a temporary WAV. It verifies a busy
 reservation, a different spoken prompt followed by that reply, and a new
-prompt followed by silence. Add `--all` for additional commands, negative
-answers and an open question. No game or system audio device is used.
+prompt followed by silence. Add `--all` to test a quiet copy of “Снять.”
+before the independent objection “Снять не надо.” This mixed turn must
+return a playback receipt and `incomplete`. The objection by itself
+must reach the client. The longer check also covers other commands,
+negative answers and an open question. No game or system audio device is used.
 
 For a client integration check, start the broker from `$lab/tests/loopback`
 with the same explicit Python, configuration and a temporary lock. Set
@@ -310,7 +313,10 @@ locks cover model startup, rendering, one output, drain and close, the guard,
 then one input until close. A reply during playback or the guard will be missed.
 After capture, `speakListen` checks for a delayed digital copy of its own
 prompt before recognition. A close waveform match returns the playback
-receipt and `listenError.code = "incomplete"`. No transcript is delivered.
+receipt and `listenError.code = "incomplete"`. The worker checks both the
+start of sustained sound and the strongest part of the first two seconds.
+If a quiet copy precedes a louder reply, it rejects the mixed turn as a
+whole. No transcript is delivered. Ask for a separate answer or use text.
 Check recording routing if this persists. Identical words alone never trigger
 the check. Short fragments, distortion or room echo can still get through.
 Keep the guard and use a headset when possible. A separate `listen` request
