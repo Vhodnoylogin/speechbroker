@@ -42,6 +42,28 @@
         "Skyrim VR 1.4.15"
       ],
       "completedOn": ""
+    },
+    {
+      "id": "nexus-dp-opt-in",
+      "goal": "Подготовить Speech Broker и страницу Nexus Mods 206530 к участию в Donation Points (Opt In).",
+      "setOn": "2026-12-31",
+      "dateSource": "Поручение владельца",
+      "targetGameVersions": [
+        "Skyrim SE 1.7.104",
+        "Skyrim VR 1.4.15"
+      ],
+      "completedOn": "",
+      "acceptance": [
+        "Проверить права на распространение каждого компонента и материалов страницы, включая обложку и веса Whisper. Для сторонних материалов подтвердить коммерческое использование или явное разрешение на DP. Заменить или исключить материалы без необходимых прав.",
+        "Сверить лицензии, авторство, исключения CommonLibSSE NG и соответствие Native Source поставляемым DLL. Проверить описание, разрешения и раскрытие использования ИИ по правилам на дату выпуска.",
+        "После preview-game-check сверить файлы черновика с проверенным комплектом по SHA-256, включая SDK и внешний Voice Worker. Устранить расхождения и актуализировать инструкции.",
+        "После отдельно разрешённой публикации проверить доступность Speech Broker в Mod Rewards и устранить возможные ограничения. Само включение Opt In требует отдельного решения владельца."
+      ],
+      "sources": [
+        "https://help.nexusmods.com/article/68-donation-points-system-terms-of-service",
+        "https://help.nexusmods.com/article/28-file-submission-guidelines",
+        "https://help.nexusmods.com/article/180-ai-policy-changes-2026"
+      ]
     }
   ]
 }
