@@ -35,7 +35,6 @@ class TrialTests(unittest.TestCase):
         self.weights.write_bytes(b"wrong")
         for name in (*trial.check_build.PLUGINS, "whisper", "ggml-base", "ggml", "ggml-cpu-x64"):
             (root / f"{name}.dll").write_bytes(b"test")
-        (root / "SpeechBrokerWhisperChild.exe").write_bytes(b"test")
         for name in trial.game_check.papyrus_sources():
             (root / Path(name).with_suffix(".pex")).write_bytes(b"\xfa\x57\xc0\xdeTrace")
         for language in ("english", "russian"):

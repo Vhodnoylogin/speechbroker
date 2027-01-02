@@ -26,7 +26,7 @@ size. Each model still needs a single binary in its own directory.
 ## Native tools
 
 These are the sources for Speech Broker 0.1.0. The build produces three SKSE
-plugins and a separate Whisper child. Use an x64 Visual Studio 2026 developer
+plugins with in-process Whisper. Use an x64 Visual Studio 2026 developer
 PowerShell, a current CMake with Ninja and Python 3.12. Work in a short, fresh
 path. The source bundle contains the C++ dependencies under `upstream`.
 
@@ -64,7 +64,7 @@ foreach ($p in $projects.Keys) {
 The three plugin projects use CommonLibSSE NG 9.1.0 with OpenVR and
 SE/AE/VR support. The SDK source is based on revision
 `a898f469851c464d05137bb74b069dd234897643`. Refer to its `COPYING.txt`
-and `EXCEPTIONS.md`. The standalone child uses the vendored whisper.cpp
+and `EXCEPTIONS.md`. The model plugin uses the vendored whisper.cpp
 b5130 headers and loads its CPU backend at runtime. The source distribution
 uses relative SDK paths under development. No installed copy of MO2 is needed.
 
@@ -84,7 +84,7 @@ $previousCL = $env:_CL_
 try {
     $trim = (Resolve-Path -LiteralPath "$here/upstream").Path
     $env:_CL_ = ($previousCL + ' /d1trimfile:"' + $trim + '"').Trim()
-    foreach ($part in 'bridge','adapter-voice','model-whisper-ru','model-whisper-ru/child') {
+    foreach ($part in 'bridge','adapter-voice','model-whisper-ru') {
         $dest = Join-Path $out (Split-Path $part -Leaf)
         cmake -S "development/$part" -B $dest @flags
         if ($LASTEXITCODE) { throw "Cannot configure $part" }
@@ -102,7 +102,7 @@ try {
 ```
 
 The adapter and model read their SDK headers from the source bundle. The
-model DLL has no separate CTest suite. Its child runs the protocol and
+model DLL has no separate CTest suite. The optional development CLI runs the protocol and
 prompt checks. Review the binaries for local paths before distribution.
 Trimming diagnostics alone does not guarantee byte-identical binaries.
 

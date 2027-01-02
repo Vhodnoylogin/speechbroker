@@ -15,7 +15,6 @@
     "bridgeToken": "D:/Skyrim Modding/Mo2/mo2 vr test/plugins/mo2aibridge/mo2aibridge-token.txt",
 
     "dll": "{root}/build/Release/SpeechBrokerModelWhisperRu.dll",
-    "child": "{root}/child/build/Release/SpeechBrokerWhisperChild.exe",
 
     "ownRel": "SKSE/Plugins/speechbroker/models/whisper-ru",
     "childRel": "child",

@@ -140,8 +140,6 @@ def make_trial(connect, fixture, binaries, scripts, translations, libraries, wei
                              ("speech-test.wav", VOICE), ("whisper-ru-small.json", WHISPER),
                              ("whisper-ru.json", WHISPER)):
         stage(fixture / filename, prefix + filename)
-    child = "SpeechBrokerWhisperChild.exe"
-    stage(binaries / child, WHISPER + "child/" + child)
     backends = sorted(libraries.glob("ggml-cpu*.dll"))
     if not backends:
         raise ValueError("Missing CPU backend in the whisper.cpp runtime")

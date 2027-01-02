@@ -27,7 +27,7 @@
 
 Ядро обрабатывает `Listen` и `State`. Запросы `Speak` и `Ask` мост передаёт
 адаптерам с соответствующей возможностью. Игровой Voice Adapter распознаёт речь.
-Для диалога со Skyrim Autotest есть отдельный [голосовой модуль Audiolab](development/tools/audiolab/docs/voice-worker.md).
+[Новый интерфейс Autotest](development/docs/native-voice.md) пока сообщает только статус. Для тестов есть отдельный [голосовой модуль Audiolab](development/tools/audiolab/docs/voice-worker.md).
 Он распознаёт русскую речь и озвучивает ответы утилиты вне игры.
 
 ## Два деления, и они не совпадают

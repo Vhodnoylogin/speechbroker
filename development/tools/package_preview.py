@@ -105,9 +105,7 @@ def model_files(args):
         raise ValueError("The CPU package also needs the original Small weights")
     cfg = deploy(MODEL)
     child = cfg["childRel"]
-    binary = "SpeechBrokerWhisperChild.exe"
-    files = {f"{child}/{binary}": args.native / "child" / binary}
-    files.update({f"{child}/{name}": data for name, data in runtime_files(args.backend).items()})
+    files = {f"{child}/{name}": data for name, data in runtime_files(args.backend).items()}
     for language in ("english", "russian"):
         path = MODEL / "localization" / f"speechbrokermodelwhisperru.{language}.txt"
         files["localization/" + path.name] = path
@@ -120,7 +118,7 @@ def model_files(args):
         turbo = rel == "weights/whisper-ru-turbo"
         if cpu_file is not None:
             # The optional CPU package keeps both models, with only one
-            # active encoder so two children do not compete for the CPU.
+            # active encoder so two models do not compete for the CPU.
             settings["enabled"] = turbo
             settings["child"]["device"] = "cpu"
             files[path.name] = (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -208,6 +206,14 @@ def native_sources(args):
     return files
 
 
+def check_player_files(files):
+    for name in files:
+        base = Path(name).name.casefold().rstrip(" .")
+        if (base.endswith((".exe", ".py", ".pyw", ".pyd", ".pyc", ".pyz", ".whl"))
+                or (base.startswith("python") and base.endswith((".dll", ".zip")))):
+            raise ValueError(f"Not a native SKSE distribution: {name}")
+
+
 def assemble(args, directory):
     bridge = deploy(BRIDGE)
     voice = deploy(VOICE)
@@ -217,7 +223,13 @@ def assemble(args, directory):
     notices = legal(args)
 
     def archive(label, files):
-        write_zip(directory / f"SpeechBroker-{label}-{version}.zip", files)
+        target = directory
+        if label == "Native-Source":
+            target = directory / "developer"
+            target.mkdir()
+        else:
+            check_player_files(files)
+        write_zip(target / f"SpeechBroker-{label}-{version}.zip", files)
 
     def mod(label, module, dll, files):
         prefix = f"Docs/SpeechBroker/{module.name}/"
@@ -243,19 +255,21 @@ def assemble(args, directory):
     for folder, entries in bridge["sdkLayout"].items():
         for name in entries:
             path = Path(name.replace("{root}", str(BRIDGE)))
-            sdk[folder + "/" + path.name] = path
+            if path.name != "build-localization.py":
+                sdk[folder + "/" + path.name] = path
     for table in (BRIDGE / "localization").glob("*.txt"):
         sdk["localization/" + table.name] = table
     archive("SDK", {**notices, **sdk})
     contract = {Path(name).name: Path(name.replace("{root}", str(VOICE))) for name in voice["publish"]}
     contract.update({path.name: path for path in (VOICE / "localization").glob("*.txt")})
     archive("Voice-Adapter-SDK", {**notices, **contract})
+    # Keep build scripts with corresponding source, outside the player set.
     archive("Native-Source", native_sources(args))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", type=Path, required=True, help="Parent of the four Release Ninja builds")
+    parser.add_argument("--native", type=Path, required=True, help="Parent of the three Release Ninja builds")
     parser.add_argument("--pex", type=Path, required=True, help="Compiled SpeechBroker and SpeechBrokerQuest")
     parser.add_argument("--commonlib", type=Path, required=True, help="CommonLibSSE NG 9.1.0 source SDK")
     parser.add_argument("--dependencies", type=Path, required=True, help="Root of the six upstream source projects")
@@ -270,7 +284,7 @@ def main():
         directory = Path(staging) / "archives"
         directory.mkdir()
         assemble(args, directory)
-        sums = "".join(f"{digest(f)}  {f.name}\n" for f in sorted(directory.glob("*.zip")))
+        sums = "".join(f"{digest(f)}  {f.relative_to(directory).as_posix()}\n" for f in sorted(directory.rglob("*.zip")))
         (directory / "SHA256SUMS.txt").write_text(sums, encoding="ascii", newline="\n")
         directory.rename(args.output)
         print(sums)

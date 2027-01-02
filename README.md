@@ -24,7 +24,7 @@ one that is built:
 
 The core handles `Listen` and `State`. The bridge routes `Speak` and `Ask` to
 adapters that offer those capabilities. The bundled game Voice Adapter handles
-recognition. Skyrim Autotest uses a separate [Audiolab voice worker](development/tools/audiolab/docs/voice-worker.md)
+recognition. [Native Autotest integration](development/docs/native-voice.md) currently supports discovery only. Developer tests use a separate [Audiolab voice worker](development/tools/audiolab/docs/voice-worker.md)
 for Russian speech recognition and spoken replies outside the game.
 
 The 0.1.0 preview has a [player setup guide](development/docs/player-preview.md)

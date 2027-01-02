@@ -1,5 +1,18 @@
 # A model mod: Whisper RU
 
+## Native preview
+
+The SKSE plugin now runs one CPU recognition thread per active model. Install
+the [player packages](../docs/player-preview.md) into clean mod directories.
+The legacy child folder stores backend DLLs only. Remove previous installs
+before testing. A fatal backend fault can now terminate the game. The previous
+SE and VR results do not qualify this build.
+
+Autotest can query [native capabilities](../docs/native-voice.md).
+The optional command-line programs are offline developer tests only.
+
+## Historical out-of-process design
+
 *In Russian: [README.ru.md](README.ru.md). English is the source language; the other is a translation.*
 
 Two Russian recognition models for `SpeechBrokerVoiceAdapter` — the accurate `large-v3-turbo` and the

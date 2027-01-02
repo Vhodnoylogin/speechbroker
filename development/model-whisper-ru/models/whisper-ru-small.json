@@ -29,10 +29,9 @@
   "requireSums": true,
 
   "child": {
-    "exec": "child/SpeechBrokerWhisperChild.exe",
     "library": "child/whisper.dll",
     "preload": [],
-    "device": "cuda",
+    "device": "cpu",
     "beamSize": 5,
     "threads": 0,
     "promptPhrases": 40

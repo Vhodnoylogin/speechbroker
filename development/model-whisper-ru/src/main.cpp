@@ -1,7 +1,7 @@
 // The SKSE half of the model mod, and deliberately the thin one.
 //
 // Everything that is hard - the debt of exactly one Complete, the queue that
-// must never wait, the child tied to the process, the sentinels - is in
+// must never wait, the recognition thread, the sentinels - is in
 // src/core, which contains no RE/ and no SKSE/ and can be exercised without a
 // game. What is left here is the plumbing that only SKSE can do: the three entry
 // points, the log directory, the language the game runs in, and catching one
@@ -34,16 +34,47 @@
 
 #include "speechbroker-voice-model.h"
 
-#include "core/ChildProcess.h"
+
 #include "core/Log.h"
 #include "core/ModelShim.h"
 #include "core/Settings.h"
 
 #include <string>
+#include <cstring>
+#include <nlohmann/json.hpp>
+#include <objbase.h>
 
 namespace
 {
 	using namespace WhisperRu;
+	std::atomic_bool modelsPublished{ false };
+
+	std::filesystem::path ThisModuleFolder()
+	{
+		HMODULE self = nullptr;
+		if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+				GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+				reinterpret_cast<LPCWSTR>(&ThisModuleFolder), &self)) {
+			return {};
+		}
+		std::wstring path(MAX_PATH, L'\0');
+		for (;;) {
+			const DWORD got = ::GetModuleFileNameW(self, path.data(), static_cast<DWORD>(path.size()));
+			if (got == 0) {
+				return {};
+			}
+			if (got < path.size()) {
+				path.resize(got);
+				break;
+			}
+			// A path longer than MAX_PATH is not exotic under MO2, whose virtual
+			// tree adds a prefix of its own to everything.
+			path.resize(path.size() * 2);
+		}
+		return std::filesystem::path(path).parent_path();
+	}
+
+
 
 	// Where this mod keeps its own things, relative to the folder the DLL was
 	// loaded from - which is Data\SKSE\Plugins. It is not a setting and cannot
@@ -178,6 +209,7 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface*
 		Log::Info("$SBWHISPERRU_LOG_MODEL", model.id, model.name, model.declaredClass,
 			model.weightsRelative, model.source);
 	}
+	modelsPublished.store(true);
 	if (settings.models.empty()) {
 		Log::Warn("$SBWHISPERRU_LOG_NO_MODELS", own);
 	}
@@ -191,4 +223,57 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface*
 		Log::Error("$SBWHISPERRU_LOG_NO_MESSAGING");
 	}
 	return true;
+}
+
+// Read-only capability discovery. No model loading or device activation.
+// All strings stay inside the caller's buffer. Return UTF-8 bytes excluding NUL.
+extern "C" __declspec(dllexport) std::uint32_t SpeechBrokerVoiceStatusV1(
+	char* output, std::uint32_t capacity) noexcept
+{
+	try {
+		static const auto session = [] {
+			GUID guid{};
+			wchar_t text[40]{};
+			if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, text, 40)) {
+				return std::string{};
+			}
+			std::string id;
+			for (auto c : text) {
+				if (!c) {
+					break;
+				}
+				id.push_back(static_cast<char>(c));
+			}
+			return id;
+		}();
+		if (!output || session.empty()) {
+			return 0;
+		}
+		std::string active;
+		if (modelsPublished.load()) {
+			for (const auto* model : WhisperRu::Models()) {
+				if (model->Ready()) {
+					active = model->Id();
+					break;
+				}
+			}
+		}
+		using json = nlohmann::json;
+		const json status{
+			{ "protocol", 1 }, { "sessionId", session }, { "model", active },
+			{ "gameAsr", !active.empty() }, { "asr", false }, { "tts", false },
+			{ "audio", false }, { "speakListen", false },
+			{ "languages", json::array({ "ru" }) }, { "voices", json::array() },
+			{ "issues", json::array({ "dialogue_unavailable" }) },
+			{ "operations", json::array({ "status" }) }
+		};
+		const auto bytes = status.dump();
+		if (capacity <= bytes.size()) {
+			return 0;
+		}
+		std::memcpy(output, bytes.c_str(), bytes.size() + 1);
+		return static_cast<std::uint32_t>(bytes.size());
+	} catch (...) {
+		return 0;
+	}
 }

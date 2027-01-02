@@ -60,7 +60,6 @@ namespace WhisperRu
 		json ToJson(const ModelSettings& a_model)
 		{
 			json child;
-			child["exec"] = a_model.child.exec;
 			child["library"] = a_model.child.library;
 			child["preload"] = a_model.child.preload;
 			child["device"] = a_model.child.device;
@@ -120,7 +119,6 @@ namespace WhisperRu
 			model.requireSums = Bool(a_json, "requireSums", model.requireSums);
 
 			if (const auto child = a_json.find("child"); child != a_json.end() && child->is_object()) {
-				model.child.exec = Str(*child, "exec", model.child.exec);
 				model.child.library = Str(*child, "library", model.child.library);
 				model.child.device = Str(*child, "device", model.child.device);
 				model.child.beamSize = Int(*child, "beamSize", model.child.beamSize);

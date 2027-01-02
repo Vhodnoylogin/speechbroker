@@ -15,6 +15,13 @@ import package_preview as preview
 
 
 class PreviewTests(unittest.TestCase):
+    def test_player_files_exclude_processes_and_python(self):
+        preview.check_player_files(["SKSE/Plugins/Voice.dll", "Scripts/Quest.pex"])
+        for name in ["child/worker.EXE", "voice.py", "python312.dll", "lib/audio.pyd",
+                     "py/voice.pyc", "tools/voice.pyz", "python312.zip", "x.whl"]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                preview.check_player_files([name])
+
     def setUp(self):
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
@@ -85,6 +92,7 @@ class PreviewTests(unittest.TestCase):
         with patch.object(preview, "MODEL", model), patch.object(preview, "runtime_files", return_value={}), \
                 patch.object(preview, "deploy", return_value={"childRel": "child", "ownRel": "mod"}):
             thin = preview.model_files(args)
+            preview.check_player_files(thin)
             self.assertEqual(sum(n.endswith("/SHA256SUMS") for n in thin), 2)
             self.assertFalse(any(n.endswith((".bin", "private.json")) for n in thin))
             args.weights = weights

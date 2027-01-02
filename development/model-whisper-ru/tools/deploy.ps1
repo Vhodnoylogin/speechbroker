@@ -4,11 +4,7 @@
 #   tools\deploy.ps1            show what would be done
 #   tools\deploy.ps1 -Apply     do it
 #
-# A model mod is a program now: a shim (an SKSE plugin) and a child process
-# beside it. So this lays out FOUR things where it used to lay out one listing -
-# the DLL, the child, the settings and the text - and puts a junction on the
-# weights rather than copying them.
-#
+# Development layout of the SKSE DLL, backend libraries and model data.
 # WHY A JUNCTION AND NOT A COPY. The weights are gigabytes. Copying them into
 # mods\ on every lay-out would spend minutes and a second copy of the disk for
 # nothing, and the copy would then be the thing the game verifies while the
@@ -50,29 +46,16 @@ if (-not (Test-Path -LiteralPath $dll)) {
 New-Item -ItemType Directory -Force (Join-Path $mod 'SKSE\Plugins') | Out-Null
 Copy-Item -LiteralPath $dll -Destination (Join-Path $mod 'SKSE\Plugins') -Force
 
-# --- the child ----------------------------------------------------------------
-# Its own build, its own CMakeLists, and it is refused for the same reason: a
-# shim with no child raises nothing and says so five times before giving up.
-$child = Expand-Path $d.child
-if (-not (Test-Path -LiteralPath $child)) {
-    throw "the child is not built: $child  (cd child && cmake --build build --config Release)"
-}
+# Only shared libraries belong in the in-process backend directory.
 $childInto = Join-Path $own $d.childRel
 New-Item -ItemType Directory -Force $childInto | Out-Null
-Copy-Item -LiteralPath $child -Destination $childInto -Force
-
-# The backend the child loads at run time is NOT ours to ship: whisper.dll is
-# third-party, it is not vendored by this repository, and the licence of a build
-# somebody else made is their business. If a person has put one beside the child
-# in the source tree, it rides along; if not, the mod lays out cleanly and the
-# child refuses at start-up with one sentence naming the file it wanted.
 $backend = Join-Path $root 'child\runtime'
 if (Test-Path -LiteralPath $backend) {
     # Dotfiles stay behind: the folder carries a .gitignore that explains why
     # the runtime is not versioned, and that explanation has no business
     # travelling inside a mod a player installs.
     Get-ChildItem -LiteralPath $backend -File |
-        Where-Object { -not $_.Name.StartsWith('.') } | ForEach-Object {
+        Where-Object { $_.Name -match '^(whisper|ggml(-[a-z0-9_-]+)?)\.dll$' } | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $childInto -Force
         }
 }
@@ -111,7 +94,7 @@ $meta = @(
     "newestVersion=$($d.version)"
     'category="0,"'
     'installationFile='
-    "notes=A model mod for SpeechBrokerVoiceAdapter: Whisper, Russian, as an SKSE shim plus a child process. Needs the mod $($d.adapterMod)."
+    "notes=A model mod for SpeechBrokerVoiceAdapter: Whisper, Russian, as an in-process SKSE plugin. Needs the mod $($d.adapterMod)."
     ''
     '[installedFiles]'
     'size=0'

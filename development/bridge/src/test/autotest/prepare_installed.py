@@ -99,7 +99,7 @@ def make_plan(connect, fixture, model, packages, dependencies):
     required = [{"SpeechBroker.esp", "Scripts/SpeechBroker.pex", "Scripts/SpeechBrokerQuest.pex",
                  PLUGINS + "SpeechBroker.dll", HOME + "speechbroker.json"},
                 {PLUGINS + "SpeechBrokerVoiceAdapter.dll", VOICE + "speechbroker-voice.json"},
-                {PLUGINS + "SpeechBrokerModelWhisperRu.dll", WHISPER + "child/SpeechBrokerWhisperChild.exe",
+                {PLUGINS + "SpeechBrokerModelWhisperRu.dll",
                  WHISPER + "child/whisper.dll", WHISPER + "whisper-ru-small.json", WHISPER + "whisper-ru.json"},
                 DEMO]
     for (name, archive), entries in zip(packages, required, strict=True):

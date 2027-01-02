@@ -52,7 +52,7 @@ class InstalledTrialTests(unittest.TestCase):
         package("Core", data([PLUGINS + "SpeechBroker.dll", HOME + "speechbroker.json", "SpeechBroker.esp",
                               "Scripts/SpeechBroker.pex", "Scripts/SpeechBrokerQuest.pex"]))
         package("Voice", data([PLUGINS + "SpeechBrokerVoiceAdapter.dll", VOICE + "speechbroker-voice.json"]))
-        model = data([PLUGINS + "SpeechBrokerModelWhisperRu.dll", WHISPER + "child/SpeechBrokerWhisperChild.exe",
+        model = data([PLUGINS + "SpeechBrokerModelWhisperRu.dll",
                       WHISPER + "child/whisper.dll", WHISPER + "whisper-ru.json", WHISPER + "whisper-ru-small.json"])
         for kind in ("small", "turbo"):
             prefix = WHISPER + f"weights/whisper-ru-{kind}/"

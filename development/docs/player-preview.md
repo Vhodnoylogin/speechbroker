@@ -11,8 +11,7 @@ Use separate entries in your mod manager. The archives start at the Data level.
 1. **01 Core** includes SpeechBroker.esp, the quest, two Papyrus scripts and
    SpeechBroker.dll. Enable the plugin.
 2. **02 Voice Adapter** adds microphone input. It requires the core.
-3. **03 Whisper RU** adds Russian recognition for the voice adapter. It starts
-   local helper processes and uses the x64 CPU build of whisper.cpp b5130.
+3. **03 Whisper RU** adds Russian recognition for the voice adapter. It runs inside Skyrim using the x64 CPU build of whisper.cpp b5130.
    Install only one version of 03. **03 Whisper RU CPU** includes a smaller
    Q4_K version of Turbo. It starts only Turbo to keep two recognizers
    from competing for CPU time. The standard package starts both models.
@@ -34,8 +33,7 @@ is optional for the in-game controls. The menus and logs support English
 and Russian. The supplied speech models expect spoken Russian.
 
 The SDKs and native sources are for developers. Leave them outside active
-game profiles. The separate Python voice worker is for external clients
-such as Skyrim Autotest. The in-game plugins do not require it.
+game profiles. No Python installation or Speech Broker executable is needed.
 
 ## Check the microphone before launching
 
@@ -48,17 +46,15 @@ For a profile that should not listen, set `adapters.listen` to `false` in
 
 To release the microphone in game, select **SpeechBroker → Recognition →
 Pause speech recognition**. Wait for the endpoint to close before another
-application uses audio. If the external worker was already using audio,
+application uses audio. If another application was already using audio,
 pause and resume after it finishes. The bridge and adapter omit recognized
 text from their logs by default. Subscribers control their own logging.
 
 ## Verify Whisper RU
 
 Check the winning files in your mod manager under
-`SKSE/Plugins/speechbroker/models/whisper-ru/`. The child directory contains
-`SpeechBrokerWhisperChild.exe`, `whisper.dll`, `ggml.dll` and the matching
-GGML libraries. Keep them together. A CPU backend runs on the processor
-even when the model settings request CUDA.
+`SKSE/Plugins/speechbroker/models/whisper-ru/`. The SKSE model DLL runs recognition inside the game. Remove the old model package before upgrading. The child directory now contains `whisper.dll`, `ggml.dll` and the matching
+GGML libraries. Keep them together. This build supports CPU inference only.
 
 Each of the following directories needs one GGML binary and the included
 `SHA256SUMS`. If both binaries are present you can skip downloading models.

@@ -1,19 +1,4 @@
-// One model, as the adapter sees it: the whole of our side of
-// speechbroker-voice-model.h.
-//
-// There is no RE/ and no SKSE/ in this file or in the one beside it, and that is
-// a rule rather than an accident. Everything hard here - the debt of exactly one
-// Complete per accepted utterance, the queue that must never wait, the child
-// that dies with the process, the sentinels that must not be zero - is testable
-// without a game, and a core that needs SkyrimVR.exe to be exercised is a core
-// that is exercised by launching a game in a headset. The SKSE plumbing is
-// main.cpp and is four small functions.
-//
-// ONE INSTANCE PER MODEL, NOT PER MOD. This mod ships two - the draft and the
-// accurate one - and each registers under its own id and raises its own child,
-// because that is what they are: two different sets of weights, with two
-// different budgets, which the adapter is meant to race against each other.
-//
+// One process-lifetime shim per model. Only its inference thread owns the context.
 // THE INSTANCE IS NEVER DESTROYED, and that is also the contract's doing. Stop
 // may never be called; after stopMs the adapter abandons the model's dispatch
 // thread rather than killing it; and the per-model state an abandoned thread can
@@ -22,7 +7,7 @@
 // have no destructor worth writing.
 #pragma once
 
-#include "ChildProcess.h"
+
 #include "Log.h"
 #include "Settings.h"
 #include "Wire.h"
@@ -39,6 +24,8 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+
+namespace WhisperRu::Child { class Recogniser; }
 
 namespace WhisperRu
 {
@@ -64,6 +51,7 @@ namespace WhisperRu
 		bool Register(const SpeechBrokerVoiceHost* a_host);
 
 		const std::string& Id() const { return m_settings.id; }
+		bool Ready() const { return m_ready && !m_stopping; }
 		bool Enabled() const { return m_settings.enabled; }
 
 	private:
@@ -71,16 +59,9 @@ namespace WhisperRu
 		// are a COPY: the contract lends the buffer for the length of Submit and
 		// not one instruction longer, and a shim that queued the pointer would
 		// be reading the adapter's dead stack four hundred milliseconds later.
-		struct Job
+		struct Job : Wire::Request
 		{
-			bool               vocabulary{ false };  // a control job, not an utterance
-			std::int64_t       utteranceId{ 0 };
-			std::int64_t       turnId{ 0 };
-			std::int32_t       serial{ 0 };
-			std::int32_t       final{ 0 };
-			std::uint32_t      lostSamples{ 0 };
-			std::uint32_t      deadlineMs{ 0 };
-			std::vector<float> samples;
+			bool vocabulary{ false };
 			std::vector<std::string> phrases;
 		};
 
@@ -91,7 +72,6 @@ namespace WhisperRu
 			std::int32_t                          serial{ 0 };
 			std::chrono::steady_clock::time_point acceptedAt{};
 			bool                                  cancelled{ false };
-			bool                                  sent{ false };
 		};
 
 		// ------------------------------------------------- the contract's table
@@ -113,21 +93,9 @@ namespace WhisperRu
 		void         SetVocabulary(const char* const* a_phrases, std::int32_t a_count);
 
 		// ------------------------------------------------------- our own threads
-		void WriterLoop();  // takes jobs off the queue and puts them on the pipe
-		void ReaderLoop();  // takes frames off the pipe and pays the debts
-
-		// The child has gone. Read the number, say it, fail everything
-		// outstanding, and go not-ready. This is the ordinary failure the whole
-		// child-process design exists to turn a vanished game into.
-		void OnChildGone();
-
+		void Run();
+		void Process(Child::Recogniser& model);
 		bool VerifyWeights(std::string& a_failedFile, std::string& a_reason);
-		bool Raise();
-
-		// Claims a debt: at most one caller ever gets it, and only that caller
-		// calls Complete. Three different paths can arrive at one utteranceId -
-		// a reply, a cancel before it was sent, and a dead child - and "exactly
-		// one Complete" is this function and nothing else.
 		bool TakeDebt(std::int64_t a_utteranceId, Debt& a_out);
 
 		void Answer(std::int64_t a_utteranceId, const Debt& a_debt, const Wire::Reply& a_reply);
@@ -159,16 +127,9 @@ namespace WhisperRu
 		// Resolved once at Register, from the settings, and checked for
 		// containment there so that Start has nothing left to refuse for.
 		std::filesystem::path m_weights;
-		std::filesystem::path m_exec;
-
-		ChildProcess m_child;
-		bool         m_raised{ false };  // only ever touched under m_startLock
-
-		// Read from Submit on the adapter's dispatch thread and written from the
-		// reader thread, so they are atomics rather than plain bools under a
-		// lock: Submit must return within a few milliseconds and may not wait on
-		// anything, a lock the reader can hold included.
-		std::atomic_bool m_hello{ false };
+		std::filesystem::path m_library;
+		bool m_startedOnce{ false };
+		bool m_failed{ false };
 		std::atomic_bool m_ready{ false };
 		std::atomic_bool m_stopping{ false };
 
@@ -180,10 +141,6 @@ namespace WhisperRu
 		std::mutex              m_startLock;
 		std::condition_variable m_started;
 
-		std::thread m_writer;
-		std::thread m_reader;
-
-		std::vector<std::string> m_vocabulary;
 	};
 
 	// Every model this mod runs. A static list, never emptied, for the reason at

@@ -36,17 +36,16 @@
   "requireSums": true,
 
   "child": {
-    "_": "How the child process is raised and what it is told. Every path here is relative to the folder of this file and may not leave it.",
-    "exec": "child/SpeechBrokerWhisperChild.exe",
+    "_": "In-process inference settings. The section name is retained for compatibility. Every path here is relative to the folder of this file and may not leave it.",
 
-    "_library": "The backend, loaded by the child by FULL PATH at run time. It is not linked: linking would make the child refuse to start with an unreadable loader error instead of one sentence naming the file that is missing. ggml.dll must sit BESIDE it and is loaded the same way - whisper.dll computes nothing by itself, and with no compute device registered the model load aborts the process on an assert rather than returning an error.",
+    "_library": "Keep whisper.dll and the matching GGML libraries together in child/.",
     "library": "child/whisper.dll",
 
-    "_preload": "Dependencies of that library, loaded by full path IN ORDER before it. This list is why nothing here ever touches PATH or SetDefaultDllDirectories - a bare-name load later finds an already-loaded module without any policy change at all. EMPTY IS RIGHT for a stock whisper.cpp release: ggml.dll and the ggml-cpu and ggml-cuda files beside it are found by the child itself, in the library folder and nowhere else. This is for a backend that needs something from somewhere else.",
+    "_preload": "Leave empty for the bundled backend.",
     "preload": [],
 
-    "_device": "cuda or cpu. A CPU-only build of whisper.cpp has no GPU backend to register and simply runs on the processor, which is the right outcome rather than a refusal: the model is slower, the adapter MEASURES that, and its standing follows the measurement.",
-    "device": "cuda",
+    "_device": "The in-process package runs on CPU.",
+    "device": "cpu",
     "beamSize": 5,
 
     "_threads": "0 - let the backend choose.",

@@ -22,17 +22,9 @@
 
 namespace WhisperRu
 {
-	// How the child is raised and what it is told. Everything here is a property
-	// of OUR child; another shim built from this folder would have its own.
+	// Keep the historical JSON section name for existing CPU profiles.
 	struct ChildSettings
 	{
-		// Relative to the folder of the settings file. Both of these are checked
-		// for containment exactly as the weights are.
-		std::string exec{ "child/SpeechBrokerWhisperChild.exe" };
-
-		// The backend library the child loads by FULL PATH at run time. The
-		// child refuses to start when it is absent and says which file it
-		// wanted; see child/README.md for what a person drops in.
 		std::string library{ "child/whisper.dll" };
 
 		// Dependencies of that library, loaded by full path BEFORE it. This list
@@ -43,7 +35,7 @@ namespace WhisperRu
 		// somebody else's.
 		std::vector<std::string> preload;
 
-		std::string device{ "cuda" };       // "cuda" or "cpu"; the child decides what it can honour
+		std::string device{ "cpu" };
 		std::int32_t beamSize{ 5 };
 		std::int32_t threads{ 0 };          // 0 - let the backend choose
 

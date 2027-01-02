@@ -1,17 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-# The shim of a model mod: an ordinary SKSE plugin, which is to say a mod. It
-# talks to the voice adapter by calling a function inside the process of the
-# game; outward, to the model, it raises a child process and talks to it down a
-# pipe. There is not a line of the adapter's sources here and there must not be -
-# only the contract, and the contract is taken from the INSTALLED mod, exactly as
-# any third party's model mod would take it.
-#
-# The child is a project of its own in child/ with its own CMakeLists.txt, and it
-# is NOT pulled in here. That is on purpose: the two have nothing in common but
-# one file - src/core/Wire.cpp, the protocol - the child must build on a machine
-# with no CommonLibSSE anywhere near it, and a failure in one of them has to be
-# readable without the other's output in front of it.
+# SKSE hosts recognition on a dedicated thread. The CLI is a development fixture only.
 project(SpeechBrokerModelWhisperRu VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -69,6 +58,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/../skse/Dependencies.cmake")
 # nobody reads.
 file(GLOB_RECURSE SHIM_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 file(GLOB_RECURSE SHIM_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
+list(FILTER SHIM_SOURCES EXCLUDE REGEX "/Wire[.]cpp$")
 add_library(SpeechBrokerModelWhisperRu SHARED ${SHIM_SOURCES} ${SHIM_HEADERS})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" FILES ${SHIM_SOURCES} ${SHIM_HEADERS})
@@ -99,3 +89,17 @@ target_link_libraries(SpeechBrokerModelWhisperRu PRIVATE
     CommonLibSSE::CommonLibSSE
     nlohmann_json::nlohmann_json
 )
+
+target_sources(SpeechBrokerModelWhisperRu PRIVATE child/src/WhisperRecogniser.cpp)
+target_include_directories(SpeechBrokerModelWhisperRu PRIVATE child/src)
+target_include_directories(SpeechBrokerModelWhisperRu SYSTEM PRIVATE child/vendor/whisper.cpp)
+
+option(SB_TEST_INPROCESS "Build offline ASR integration test" OFF)
+if(SB_TEST_INPROCESS)
+    add_executable(whisper-inprocess tests/inprocess.cpp src/core/ModelShim.cpp
+        src/core/Settings.cpp src/core/Sha256.cpp src/core/Log.cpp child/src/WhisperRecogniser.cpp)
+    target_include_directories(whisper-inprocess PRIVATE src/core child/src child/vendor/whisper.cpp
+        "${WHISPERRU_CONTRACT}")
+    target_link_libraries(whisper-inprocess PRIVATE nlohmann_json::nlohmann_json bcrypt)
+    target_compile_options(whisper-inprocess PRIVATE /utf-8 /EHsc)
+endif()

@@ -5,11 +5,13 @@ checkout with Python 3.12. It builds separate downloads in a new directory.
 It reads the component manifests locally and never deploys to a mod manager.
 The [player guide](player-preview.md) goes inside the three runtime files.
 
+The separate developer/ directory contains corresponding source and build scripts. Offer the matching source alongside the binaries. Do not install it in MO2.
+
 ## Inputs
 
-* Use matching x64 Release builds of the three plugins and the child. The
+* Use matching x64 Release builds of the three plugins. The
   expected directories under `$native` are `bridge`, `adapter-voice`,
-  `model-whisper-ru` and `child`. Each holds its DLL or EXE directly.
+  and `model-whisper-ru`. Each holds its DLL directly. The old worker ZIP and child executable are development fixtures only.
   See [shared build settings](../skse/README.md) and the
   [native source build](preview-build.md). Use identical SDK headers and
   libraries for the plugins. Keep the CommonLib tree and dependency sources

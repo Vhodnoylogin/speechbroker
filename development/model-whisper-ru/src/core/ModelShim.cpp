@@ -3,24 +3,22 @@
 #include "Sha256.h"
 
 #include <algorithm>
-#include <cstring>
+#include "Recogniser.h"
+#include "QueuedInterim.h"
+#include <optional>
 
 namespace WhisperRu
 {
 	namespace
 	{
-		// The child's own vocabulary of endings, so that a number in the log has
-		// a meaning attached to it. 127 is the measured one and the reason this
-		// whole arrangement exists; the rest are ours and are documented in
-		// docs/child-protocol.md.
-		constexpr std::uint32_t kExitBadArguments = 2;
-		constexpr std::uint32_t kExitNoBackend = 3;
-		constexpr std::uint32_t kExitNoWeights = 4;
-
-		// The measured one. A missing sub-library of a GPU runtime ends a
-		// process with this and NOTHING else - no exception, no crash log. In
-		// SkyrimVR.exe that was the game gone with nothing to read.
-		constexpr std::uint32_t kExitMissingDependency = 127;
+		bool OpenBackend(Child::Recogniser& model, const Child::Recogniser::Options& options,
+			Child::Refusal& error, const std::atomic_bool& stopping)
+		{
+			// Both models share the GGML backend registry in the game.
+			static std::mutex backendInit;
+			std::lock_guard guard(backendInit);
+			return !stopping && model.Open(options, error);
+		}
 
 		std::int64_t Millis(std::chrono::steady_clock::time_point a_from)
 		{
@@ -126,8 +124,9 @@ namespace WhisperRu
 				m_settings.source);
 			return false;
 		}
-		if (!IsContained(m_settings.source.parent_path(), m_settings.child.exec, m_exec)) {
-			Tell(Log::kError, "$SBWHISPERRU_LOG_PATH_OUTSIDE", m_settings.child.exec, m_settings.source);
+		if (m_settings.child.library != "child/whisper.dll" || !m_settings.child.preload.empty() ||
+			!IsContained(m_settings.source.parent_path(), m_settings.child.library, m_library)) {
+			Tell(Log::kError, "$SBWHISPERRU_LOG_PATH_OUTSIDE", m_settings.child.library, m_settings.source);
 			return false;
 		}
 
@@ -141,9 +140,8 @@ namespace WhisperRu
 
 		// Declared, unverifiable, logged by the adapter, and gated there: a kind
 		// the player has forbidden is refused before Start is ever called, so a
-		// forbidden model never starts a process. Ours raises a child and says
-		// so.
-		info.kind = SPEECHBROKERVOICE_KIND_CHILD;
+		// forbidden model never loads weights.
+		info.kind = SPEECHBROKERVOICE_KIND_INPROCESS;
 
 		info.budgetMs = static_cast<std::uint32_t>(std::max(0, m_settings.budgetMs));
 		info.startupMs = static_cast<std::uint32_t>(std::max(0, m_settings.startupMs));
@@ -219,138 +217,40 @@ namespace WhisperRu
 		return true;
 	}
 
-	bool ModelShim::Raise()
-	{
-		ChildProcess::Options options;
-		options.exe = m_exec;
-		options.workingDir = m_exec.parent_path();
-		options.args = {
-			"--model-id", m_settings.id,
-			"--weights", m_weights.string(),
-			"--library", (m_settings.source.parent_path() / m_settings.child.library).string(),
-			"--device", m_settings.child.device,
-			"--beam-size", std::to_string(m_settings.child.beamSize),
-			"--threads", std::to_string(m_settings.child.threads),
-			"--language", m_settings.language,
-			"--max-samples", std::to_string(m_session.maxRequestSamples)
-		};
-		for (const auto& one : m_settings.child.preload) {
-			options.args.push_back("--preload");
-			options.args.push_back((m_settings.source.parent_path() / one).string());
-		}
-
-		std::string why;
-		if (!m_child.Start(options, why)) {
-			Tell(Log::kError, "$SBWHISPERRU_LOG_CHILD_NOT_STARTED", m_exec, why);
-			return false;
-		}
-		Tell(Log::kInfo, "$SBWHISPERRU_LOG_CHILD_STARTED", m_exec, m_settings.child.device);
-		m_raised = true;
-		m_reader = std::thread([this]() { ReaderLoop(); });
-		m_writer = std::thread([this]() { WriterLoop(); });
-		return true;
-	}
-
 	std::int32_t ModelShim::Start()
 	{
-		std::unique_lock startGuard(m_startLock);
-		if (m_ready) {
-			return SPEECHBROKERVOICE_OK;
-		}
-
-		// What we will actually be given, for the life of the session. A format
-		// we do not know is REFUSED here and never converted: the adapter owns
-		// the microphone and every conversion with it, and a shim that resampled
-		// would be guessing at what it was given.
-		if (m_session.format.sampleFormat != SPEECHBROKERVOICE_FMT_FLOAT32 ||
-			m_session.format.channels != 1) {
-			Tell(Log::kError, "$SBWHISPERRU_LOG_FORMAT_UNKNOWN",
-				m_session.format.sampleFormat, m_session.format.channels,
-				m_session.format.sampleRate);
+		std::unique_lock guard(m_startLock);
+		if (m_stopping || m_failed || m_session.format.sampleFormat != SPEECHBROKERVOICE_FMT_FLOAT32 ||
+			m_session.format.channels != 1 || m_session.format.sampleRate != 16000) {
 			return SPEECHBROKERVOICE_REFUSED;
 		}
-
-		if (!m_raised) {
-			std::string failedFile;
-			std::string reason;
-			if (!VerifyWeights(failedFile, reason)) {
-				// Permanent, so REFUSED and not RETRY: waiting will not mend a
-				// hash. The adapter takes this model out for the session and
-				// says so loudly, and the others carry on.
-				Tell(Log::kError, "$SBWHISPERRU_LOG_WEIGHTS_BAD", failedFile, reason);
-				return SPEECHBROKERVOICE_REFUSED;
-			}
-			std::error_code ec;
-			if (!std::filesystem::exists(m_exec, ec)) {
-				Tell(Log::kError, "$SBWHISPERRU_LOG_CHILD_MISSING", m_exec);
-				return SPEECHBROKERVOICE_REFUSED;
-			}
-			if (!Raise()) {
+		if (!m_startedOnce) {
+			try {
+				std::thread(&ModelShim::Run, this).detach();  // process-lifetime shim
+				m_startedOnce = true;
+			} catch (...) {
 				return SPEECHBROKERVOICE_REFUSED;
 			}
 		}
-
-		// Wait for the child to say it is up. A Start that never returns is not
-		// timed out by the adapter - it waits on our own dispatch thread and
-		// nothing else waits on that - but a Start that comes back with RETRY
-		// costs nothing and is honest about a model still loading gigabytes off
-		// a cold disk. Five attempts, startupMs apart, is the adapter's own
-		// default.
-		const auto wait = std::chrono::milliseconds(std::max(1, m_settings.startupMs));
-		m_started.wait_for(startGuard, wait, [this]() { return m_hello || !m_child.Alive(); });
-
-		if (m_hello) {
-			m_ready = true;
-			Tell(Log::kInfo, "$SBWHISPERRU_LOG_READY", m_settings.id);
-			return SPEECHBROKERVOICE_OK;
-		}
-		if (!m_child.Alive()) {
-			std::uint32_t code = 0;
-			m_child.ExitCode(code);
-			Tell(Log::kError, "$SBWHISPERRU_LOG_CHILD_DIED_AT_START", m_settings.id, code,
-				code == kExitMissingDependency ? "missing-dependency"
-				: code == kExitNoBackend       ? "no-backend"
-				: code == kExitNoWeights       ? "no-weights"
-				: code == kExitBadArguments    ? "bad-arguments"
-				                               : "unknown");
+		m_started.wait_for(guard, std::chrono::milliseconds(std::max(1, m_settings.startupMs)),
+			[this] { return m_ready || m_failed || m_stopping; });
+		if (m_failed || m_stopping) {
 			return SPEECHBROKERVOICE_REFUSED;
 		}
-		Tell(Log::kInfo, "$SBWHISPERRU_LOG_STILL_STARTING", m_settings.id, m_settings.startupMs);
-		return SPEECHBROKERVOICE_RETRY;
+		return m_ready ? SPEECHBROKERVOICE_OK : SPEECHBROKERVOICE_RETRY;
 	}
 
-	// ----------------------------------------------------------------- stop
 	void ModelShim::Stop()
 	{
-		// Quick, and the slow part is tied to the process instead. Two moments
-		// bring us here and one of them is the player wanting out of the game; a
-		// minute of teardown there is the difference between a build that can be
-		// edited afterwards and one where MO2 still believes the game is
-		// running.
-		if (m_stopping.exchange(true)) {
-			return;
+		{
+			std::lock_guard guard(m_lock);
+			m_stopping = true;
+			m_ready = false;
 		}
-		Tell(Log::kInfo, "$SBWHISPERRU_LOG_STOPPING", m_settings.id);
-
-		m_child.WriteFrame(Wire::EncodeBye());
-		m_child.CloseInput();  // end of file: the child's own orderly ending
+		m_started.notify_all();
 		m_wake.notify_all();
-
-		// Nothing is joined here. The contract does not oblige it, stopMs is two
-		// seconds, and a join against a child that is mid-inference would spend
-		// all of it. The abrupt ending goes to a thread of its own so that Stop
-		// returns in microseconds, and the Job Object would do the same work at
-		// process exit if this never ran at all.
-		std::thread([this]() {
-			std::this_thread::sleep_for(std::chrono::milliseconds(
-				std::max(1, m_settings.stopMs) / 2));
-			if (m_child.Alive()) {
-				m_child.Terminate();
-			}
-		}).detach();
 	}
 
-	// --------------------------------------------------------------- submit
 	std::int32_t ModelShim::Submit(const SpeechBrokerVoiceRequest* a_request)
 	{
 		if (!a_request || a_request->structBytes % 8 != 0 ||
@@ -360,7 +260,7 @@ namespace WhisperRu
 		if (!m_ready || m_stopping) {
 			return SPEECHBROKERVOICE_NOT_READY;
 		}
-		if (a_request->sampleCount == 0 || !a_request->samples) {
+		if (a_request->sampleCount == 0 || a_request->sampleCount > m_session.maxRequestSamples || !a_request->samples) {
 			return SPEECHBROKERVOICE_REFUSED;
 		}
 
@@ -385,7 +285,8 @@ namespace WhisperRu
 			// all. It is still answered rather than assumed: the alternative is
 			// an unbounded queue, and an unbounded queue turns a slow child into
 			// a growing pile of buffers nobody is waiting for any more.
-			if (m_debts.size() >= static_cast<std::size_t>(std::max(1, m_settings.maxInFlight))) {
+			if (!m_ready || m_stopping || m_debts.contains(job.utteranceId) ||
+				m_debts.size() >= static_cast<std::size_t>(std::max(1, m_settings.maxInFlight))) {
 				return SPEECHBROKERVOICE_BUSY;
 			}
 			Debt debt;
@@ -403,26 +304,11 @@ namespace WhisperRu
 
 	void ModelShim::Cancel(std::int64_t a_utteranceId)
 	{
-		bool sent = false;
-		{
-			std::lock_guard guard(m_lock);
-			const auto found = m_debts.find(a_utteranceId);
-			if (found == m_debts.end()) {
-				return;
-			}
+		std::lock_guard guard(m_lock);
+		const auto found = m_debts.find(a_utteranceId);
+		if (found != m_debts.end()) {
 			found->second.cancelled = true;
-			sent = found->second.sent;
 		}
-		if (sent) {
-			// Already down the pipe. The debt stays ours and the reply will pay
-			// it; the frame is advisory and the reference child ignores it. A
-			// child that can abort an inference mid-way answers it with status
-			// cancelled, which pays the same debt sooner.
-			m_child.WriteFrame(Wire::EncodeCancel(a_utteranceId));
-		}
-		// Not yet sent: the writer will find the flag, drop the job and pay with
-		// CANCELLED. Doing it here would race the writer for the same debt.
-		m_wake.notify_one();
 	}
 
 	void ModelShim::SetVocabulary(const char* const* a_phrases, std::int32_t a_count)
@@ -449,199 +335,128 @@ namespace WhisperRu
 		job.phrases = std::move(phrases);
 		{
 			std::lock_guard guard(m_lock);
-			m_vocabulary = job.phrases;
+			if (m_stopping) {
+				return;
+			}
+			if (!m_queue.empty() && m_queue.back().vocabulary) {
+				m_queue.pop_back();
+			}
 			m_queue.push_back(std::move(job));
 		}
 		m_wake.notify_one();
 	}
 
 	// -------------------------------------------------------------- threads
-	void ModelShim::WriterLoop()
+	void ModelShim::Run()
 	{
+		try {
+			std::string file, reason;
+			auto model = Child::MakeWhisperRecogniser();
+			Child::Recogniser::Options options;
+			options.weights = m_weights;
+			options.library = m_library;
+			options.device = "cpu";
+			options.language = m_settings.language;
+			options.modelId = m_settings.id;
+			options.threads = m_settings.child.threads;
+			options.beamSize = m_settings.child.beamSize;
+			Child::Refusal error;
+			if (!VerifyWeights(file, reason)) {
+				Tell(Log::kError, "$SBWHISPERRU_LOG_WEIGHTS_BAD", file, reason);
+			} else if (!OpenBackend(*model, options, error, m_stopping)) {
+				if (!m_stopping) {
+					Say(Log::kError, error.key, error.args);
+				}
+			} else {
+				{
+					std::lock_guard guard(m_startLock);
+					m_ready = !m_stopping;
+				}
+				m_started.notify_all();
+				Tell(Log::kInfo, "$SBWHISPERRU_LOG_READY", m_settings.id);
+				Process(*model);
+			}
+		} catch (...) {
+			// Never propagate an inference exception into the game's dispatcher.
+		}
+		{
+			std::lock_guard guard(m_startLock);
+			m_failed = true;
+			m_ready = false;
+		}
+		m_started.notify_all();
+		std::unordered_map<std::int64_t, Debt> pending;
+		{
+			std::lock_guard guard(m_lock);
+			pending.swap(m_debts);
+			m_queue.clear();
+		}
+		for (const auto& [id, debt] : pending) {
+			AnswerFailure(id, debt, m_stopping || debt.cancelled ?
+				SPEECHBROKERVOICE_CANCELLED : SPEECHBROKERVOICE_FAILED, {});
+		}
+		if (!m_stopping && m_host->Ready) {
+			m_host->Ready(m_session.handle, 0, "in-process recognition unavailable");
+		}
+	}
+
+	void ModelShim::Process(Child::Recogniser& model)
+	{
+		std::optional<Child::QueuedInterim> prior;
 		for (;;) {
 			Job job;
+			bool cancelled = false;
 			{
 				std::unique_lock guard(m_lock);
-				m_wake.wait(guard, [this]() { return !m_queue.empty() || m_stopping; });
-				if (m_stopping && m_queue.empty()) {
+				m_wake.wait(guard, [this] { return m_stopping || !m_queue.empty(); });
+				if (m_stopping) {
 					return;
-				}
-				if (m_queue.empty()) {
-					continue;
 				}
 				job = std::move(m_queue.front());
 				m_queue.pop_front();
 				if (!job.vocabulary) {
-					const auto found = m_debts.find(job.utteranceId);
-					if (found != m_debts.end()) {
-						found->second.sent = true;
-					}
+					cancelled = m_debts.at(job.utteranceId).cancelled;
 				}
 			}
-
 			if (job.vocabulary) {
-				m_child.WriteFrame(Wire::EncodeVocabulary(job.phrases));
+				prior.reset();
+				model.SetVocabulary(job.phrases);
 				continue;
 			}
-
+			Wire::Reply reply;
+			if (!cancelled && prior && prior->Matches(job)) {
+				reply = std::move(prior->output);
+			} else if (!cancelled) {
+				std::vector<Child::Piece> pieces;
+				if (model.Recognise(job.samples, 16000, pieces, reply.failed, job.deadlineMs)) {
+					reply.status = Wire::kStatusOk;
+					for (auto& p : pieces) {
+						reply.fragments.push_back({ p.startMs, p.endMs, p.score, p.endsSentence,
+							p.lastWordProb, p.noSpeechProb, p.medianGapMs, p.words, std::move(p.text) });
+					}
+				}
+			}
+			prior.reset();
+			reply.utteranceId = job.utteranceId;
+			reply.serial = job.serial;
 			Debt debt;
-			{
+			if (!TakeDebt(job.utteranceId, debt)) {
+				continue;
+			}
+			if (debt.cancelled || m_stopping) {
+				AnswerFailure(job.utteranceId, debt, SPEECHBROKERVOICE_CANCELLED, {});
+				continue;
+			}
+			Answer(job.utteranceId, debt, reply);
+			if (m_settings.id == "whisper-ru-small" && Child::QueuedInterim::Eligible(job, reply)) {
 				std::lock_guard guard(m_lock);
-				const auto found = m_debts.find(job.utteranceId);
-				if (found != m_debts.end() && found->second.cancelled) {
-					// Cancelled before it ever went down the pipe. The cheapest
-					// cancelled pass is the one never sent.
-					debt = found->second;
-					m_debts.erase(found);
-					AnswerFailure(job.utteranceId, debt, SPEECHBROKERVOICE_CANCELLED, {});
-					continue;
+				if (!m_queue.empty() && !m_queue.front().vocabulary) {
+					prior.emplace(Child::QueuedInterim{ std::move(job), std::move(reply) });
 				}
-			}
-
-			Wire::Request request;
-			request.utteranceId = job.utteranceId;
-			request.turnId = job.turnId;
-			request.serial = job.serial;
-			request.final = job.final;
-			request.lostSamples = job.lostSamples;
-			request.deadlineMs = job.deadlineMs;
-			request.samples = std::move(job.samples);
-			if (!m_child.WriteFrame(Wire::EncodeRequest(request))) {
-				// The pipe has gone, which means the child has. The reader is
-				// about to see the same thing; it is the one that pays every
-				// outstanding debt, so that two threads cannot both pay one.
-				return;
 			}
 		}
 	}
 
-	void ModelShim::ReaderLoop()
-	{
-		Wire::Header header{};
-		std::vector<std::uint8_t> body;
-		for (;;) {
-			if (!m_child.ReadFrame(header, body)) {
-				break;
-			}
-			switch (static_cast<Wire::Type>(header.type)) {
-			case Wire::Type::Hello:
-				{
-					Wire::Hello hello;
-					if (Wire::DecodeHello(body.data(), body.size(), hello)) {
-						Tell(Log::kInfo, "$SBWHISPERRU_LOG_CHILD_HELLO", hello.backend, hello.modelId,
-							hello.maxSamples);
-					}
-					{
-						std::lock_guard guard(m_startLock);
-						m_hello = true;
-					}
-					m_started.notify_all();
-					// Anything the adapter told us before the child was up goes
-					// down now, in order, so a vocabulary set during start-up is
-					// not silently lost.
-					{
-						std::lock_guard guard(m_lock);
-						if (!m_vocabulary.empty()) {
-							m_child.WriteFrame(Wire::EncodeVocabulary(m_vocabulary));
-						}
-					}
-					break;
-				}
-			case Wire::Type::Log:
-				{
-					Wire::LogLine line;
-					if (Wire::DecodeLog(body.data(), body.size(), line)) {
-						// The child renders nothing. It emits a key of this
-						// module's own table and its arguments, and they travel
-						// unchanged into the adapter's log - which is what
-						// Host::Log is for and why a model mod needs no edit to
-						// the adapter to say something new.
-						Say(line.level, line.key, line.args);
-					}
-					break;
-				}
-			case Wire::Type::Reply:
-				{
-					Wire::Reply reply;
-					if (!Wire::DecodeReply(body.data(), body.size(), reply)) {
-						Tell(Log::kWarn, "$SBWHISPERRU_LOG_CHILD_FRAME_BROKEN",
-							static_cast<std::int32_t>(header.type));
-						break;
-					}
-					Debt debt;
-					if (!TakeDebt(reply.utteranceId, debt)) {
-						// Nobody is waiting for it. Not an error: the pass may
-						// have closed at its deadline while the child was still
-						// working, which is the ordinary end of a late answer.
-						Tell(Log::kDebug, "$SBWHISPERRU_LOG_REPLY_UNOWED", reply.utteranceId);
-						break;
-					}
-					Answer(reply.utteranceId, debt, reply);
-					break;
-				}
-			default:
-				Tell(Log::kWarn, "$SBWHISPERRU_LOG_CHILD_FRAME_UNKNOWN",
-					static_cast<std::int32_t>(header.type));
-				break;
-			}
-		}
-		OnChildGone();
-	}
-
-	void ModelShim::OnChildGone()
-	{
-		{
-			std::lock_guard guard(m_startLock);
-			m_ready = false;
-		}
-		std::uint32_t code = 0;
-		const bool ended = m_child.ExitCode(code);
-
-		if (!m_stopping) {
-			// THE NUMBER THIS DESIGN EXISTS FOR. 127 is the measured real case:
-			// a GPU runtime that cannot reach a sub-library ends its process
-			// with it, past every exception handler and past the player's crash
-			// logger. Inside SkyrimVR.exe that was the game gone and no log at
-			// all; here it is a line and an ejection.
-			Tell(Log::kError, "$SBWHISPERRU_LOG_CHILD_GONE", m_settings.id,
-				ended ? static_cast<std::int32_t>(code) : -1,
-				code == kExitMissingDependency ? "missing-dependency"
-				: code == kExitNoBackend       ? "no-backend"
-				: code == kExitNoWeights       ? "no-weights"
-				: code == kExitBadArguments    ? "bad-arguments"
-				                               : "unknown");
-		}
-
-		// Every debt outstanding is paid, once each, as a failure. The adapter
-		// weighs a failure against this model's standing and does not take the
-		// other models down with it - which is the whole of the bargain.
-		for (;;) {
-			std::int64_t utteranceId = 0;
-			{
-				std::lock_guard guard(m_lock);
-				if (m_debts.empty()) {
-					break;
-				}
-				utteranceId = m_debts.begin()->first;
-			}
-			Debt debt;
-			if (TakeDebt(utteranceId, debt)) {
-				AnswerFailure(utteranceId, debt, SPEECHBROKERVOICE_FAILED, "child process ended");
-			}
-		}
-
-		// Going not-ready removes us from every pass still open, as a REMOVAL
-		// and not a timeout, so it costs no standing. There is no
-		// re-registration in this contract and the child is not raised again:
-		// the commonest cause of this line is a runtime that is not installed,
-		// which a relaunch loop would hide behind a wall of identical failures.
-		if (m_host && m_host->Ready && m_registered) {
-			m_host->Ready(m_session.handle, 0, "child process ended");
-		}
-		m_wake.notify_all();
-	}
-
-	// -------------------------------------------------------------- answers
 	bool ModelShim::TakeDebt(std::int64_t a_utteranceId, Debt& a_out)
 	{
 		std::lock_guard guard(m_lock);
